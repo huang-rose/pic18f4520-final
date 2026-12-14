@@ -1,0 +1,31 @@
+# Datasets & personal photos (strictly excluded)
+dataset/
+my_faces/
+samples/
+*.png
+*.jpg
+*.jpeg
+*.pgm
+*.bmp
+*.mat
+*.tgz
+*.tar
+*.tar.gz
+*.onnx
+
+# Python cache & virtualenvs
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# OS metadata
+.DS_Store
+
+# MPLAB X build intermediates & local IDE state (keep only production.hex)
+firmware/face.X/build/
+firmware/face.X/debug/
+firmware/face.X/nbproject/private/
+firmware/face.X/dist/default/production/*
+!firmware/face.X/dist/default/production/face.X.production.hex
