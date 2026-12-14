@@ -41,8 +41,8 @@ flowchart LR
 ### 1. 安裝 Python 相依套件
 建議 Python 3.10+：
 ```bash
-git clone <your-repo-url>
-cd pic18-face-recognition
+git clone https://github.com/ouo314/pic18f4520-final.git
+cd pic18f4520-final/face_recognition
 pip install -r requirements.txt
 ```
 
@@ -58,7 +58,7 @@ python3 pc/test_face_uart.py --sim --slots 10
 ```bash
 python3 pc/self_verify_v20.py
 # 若要先載入自己的照片資料夾（檔名格式 <id>_label.png，如 0_alice.png）：
-python3 pc/self_verify_v20.py --load-dir /path/to/your_photos --open-th 45
+python3 pc/self_verify_v20.py --load-dir ./samples --open-th 45
 ```
 * `self_verify_v20.py` **操作按鍵**：`[0-9]` 切換目標 ID、`[r]` 1-Shot 註冊、`[4]` 4 視角合成註冊、`[t]` 測目標命中、`[u]` 測陌生人、`[+]/[-]` 調整鏡頭縮放、`[c]` 清除所有模板、`[q]` 離開。
 
@@ -83,8 +83,8 @@ python3 pc/self_verify_v20.py --self-test
 ### 5. 選用：重訓權重或重跑完整消融實驗
 若自行下載公開資料集（SCUT-FBP5500 `scut_asian/`、`olivettifaces.mat`、`lfw-funneled.tgz`、`yaleb/`）並放入 `dataset/`（或設定 `FACE_DATASET_DIR`）：
 ```bash
-FACE_DATASET_DIR=/path/to/dataset python3 pc/export_v19.py          # 無 YuNet 重訓並輸出 firmware/face.X/f.h
-FACE_DATASET_DIR=/path/to/dataset python3 pc/ablation_v22_honest.py # 重現純 INTER_NEAREST 消融與捷徑壓力測試
+FACE_DATASET_DIR=./dataset python3 pc/export_v19.py          # 無 YuNet 重訓並輸出 firmware/face.X/f.h
+FACE_DATASET_DIR=./dataset python3 pc/ablation_v22_honest.py # 重現純 INTER_NEAREST 消融與捷徑壓力測試
 ```
 
 ---

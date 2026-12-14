@@ -1,8 +1,8 @@
 """
 Level 2 PC-Side One-Shot Fine-Tuning for PIC18F4520 v19 GFNet:
-  - --capture <id> [--name <label>]: capture 1 webcam photo into my_faces/<id>_<label>.png
+  - --capture <id> [--name <label>]: capture 1 webcam photo into samples/<id>_<label>.png
   - --benchmark: verify Level-2 1-shot fine-tuning vs Generic v19 on 5 unseen Olivetti people
-  - default (--dir my_faces [--build]): augment 1 photo per target x100, fit Target-Focused
+  - default (--dir samples [--build]): augment 1 photo per target x100, fit Target-Focused
     Joint Fisherface (W_EMB_T, B_EMB) + Shared-Space Glance Ridge (W_GLANCE, B_GLANCE),
     export /face.X/f.h, and optionally compile face.X.production.hex.
 """
