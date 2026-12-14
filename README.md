@@ -8,7 +8,7 @@
 
 | 資料夾 | 專題內容 | 硬體 / 架構特色 | 說明文件 |
 |---|---|---|---|
-| **[`digit_lcd/`](digit_lcd/)** | **手寫數字辨識（實體 LCD）＋ 手寫算式計算機（2L CNN ＋ 硬體模擬面板）** | 含 `huang-rose/LCD-Integration`（ILI9341+XPT2046 單數字 MLP）與整合後的 2-Layer LeNet-Tiny CNN 手寫四則算式計算機（`calc_main.c`＋PC 硬體全擬真 GUI `calc_uart.py`：黑底 TFT＋OLED＋七段顯示器＋紅黑按鈕，支援 `--sim` 與實機 UART） | [digit_lcd/README.md](digit_lcd/README.md) |
+| **[`digit_lcd/`](digit_lcd/)** | **手寫數字辨識（實體 LCD `8×8`）＋ 手寫算式計算機（`16×16` 2L CNN ＋ 硬體模擬面板）** | 含 `huang-rose/LCD-Integration`（`8×8` 單數字 MLP）與整合後的 **`16×16` 2-bit 2-Layer LeNet-Tiny CNN** 手寫四則算式計算機（`256×141` 畫布分字、`220→18` 類、`calc_main.c`＋PC 硬體全擬真 GUI `calc_uart.py`，支援 `--sim` 與實機 UART） | [digit_lcd/README.md](digit_lcd/README.md) |
 | **[`face_recognition/`](face_recognition/)** | **即時開集人臉身分辨識（v22 Dual-512d + ResMLP）** | 5-Line 環狀串流雙分支 (`5×5 d=2` 空洞邊緣 + 0 乘法 `3×3 Bit-LBP`) → 兩層 INT8 `ResMLP (512→24→24)` + 雙 EEPROM（20 格）+ OLED + UART `CMD_SCORES` + Bit-Exact 本機模擬 (`--sim`) | [face_recognition/README.md](face_recognition/README.md) |
 
 ---
