@@ -13,6 +13,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import numpy as np
 import tkinter as tk
 from tkinter import ttk
 import serial
@@ -95,6 +96,159 @@ def format_fixed_x100(val_x100):
     if frac % 10 == 0:
         return f"{sign}{whole}.{frac // 10}"
     return f"{sign}{whole}.{frac:02d}"
+
+
+# Exact 5x7 font & SH1106/SSD1306 renderer ported bit-for-bit from calc_main.c
+_OLED_GLYPHS = {
+    "0": (0x3E, 0x51, 0x49, 0x45, 0x3E), "1": (0x00, 0x42, 0x7F, 0x40, 0x00),
+    "2": (0x42, 0x61, 0x51, 0x49, 0x46), "3": (0x21, 0x41, 0x45, 0x4B, 0x31),
+    "4": (0x18, 0x14, 0x12, 0x7F, 0x10), "5": (0x27, 0x45, 0x45, 0x45, 0x39),
+    "6": (0x3C, 0x4A, 0x49, 0x49, 0x30), "7": (0x01, 0x71, 0x09, 0x05, 0x03),
+    "8": (0x36, 0x49, 0x49, 0x49, 0x36), "9": (0x06, 0x49, 0x49, 0x29, 0x1E),
+    "+": (0x08, 0x08, 0x3E, 0x08, 0x08), "-": (0x08, 0x08, 0x08, 0x08, 0x08),
+    "*": (0x14, 0x08, 0x3E, 0x08, 0x14), "/": (0x20, 0x10, 0x08, 0x04, 0x02),
+    "(": (0x00, 0x1C, 0x22, 0x41, 0x00), ")": (0x00, 0x41, 0x22, 0x1C, 0x00),
+    ".": (0x00, 0x60, 0x60, 0x00, 0x00), "=": (0x14, 0x14, 0x14, 0x14, 0x14),
+    "E": (0x7F, 0x49, 0x49, 0x49, 0x41), "R": (0x7F, 0x09, 0x19, 0x29, 0x46),
+    "C": (0x3E, 0x41, 0x41, 0x41, 0x22), "A": (0x7E, 0x11, 0x11, 0x11, 0x7E),
+    "L": (0x7F, 0x40, 0x40, 0x40, 0x40), "D": (0x7F, 0x41, 0x41, 0x22, 0x1C),
+    "I": (0x00, 0x41, 0x7F, 0x41, 0x00), "V": (0x1F, 0x20, 0x40, 0x20, 0x1F),
+    "P": (0x7F, 0x09, 0x09, 0x09, 0x06), " ": (0x00, 0x00, 0x00, 0x00, 0x00),
+}
+
+
+def _stretch_lo(b: int) -> int:
+    r = 0
+    if b & 1: r |= 0x03
+    if b & 2: r |= 0x0C
+    if b & 4: r |= 0x30
+    if b & 8: r |= 0xC0
+    return r
+
+
+def _stretch_hi(b: int) -> int:
+    r = 0
+    if b & 16: r |= 0x03
+    if b & 32: r |= 0x0C
+    if b & 64: r |= 0x30
+    if b & 128: r |= 0xC0
+    return r
+
+
+def _oled_draw_str(bmp: np.ndarray, page: int, col: int, s: str):
+    c = col
+    for ch in s:
+        if c > 122:
+            break
+        g = _OLED_GLYPHS.get(ch, _OLED_GLYPHS[" "])
+        for i in range(5):
+            byte = g[i]
+            for bit in range(8):
+                if (byte >> bit) & 1:
+                    bmp[page * 8 + bit, c + i] = 1
+        c += 6
+
+
+def _oled_draw_str2x(bmp: np.ndarray, page: int, col: int, s: str):
+    for half in range(2):
+        c = col
+        p = page + half
+        for ch in s:
+            if c > 116:
+                break
+            g = _OLED_GLYPHS.get(ch, _OLED_GLYPHS[" "])
+            for i in range(5):
+                v = _stretch_hi(g[i]) if half else _stretch_lo(g[i])
+                for bit in range(8):
+                    if (v >> bit) & 1:
+                        bmp[p * 8 + bit, c + 2 * i] = 1
+                        bmp[p * 8 + bit, c + 2 * i + 1] = 1
+            c += 12
+
+
+def render_oled_bitmap(mode: str = "boot", expr: str = "", status: int = 0, val_x100: int = 0) -> np.ndarray:
+    """Return 64x128 uint8 OLED bitmap matching calc_main.c oled_show_boot / oled_show_result."""
+    bmp = np.zeros((64, 128), dtype=np.uint8)
+    if mode == "boot":
+        _oled_draw_str2x(bmp, 1, 10, "PIC18")
+        _oled_draw_str2x(bmp, 4, 10, "CALC")
+        return bmp
+    _oled_draw_str(bmp, 0, 0, "CALC")
+    _oled_draw_str(bmp, 2, 0, expr)
+    if status == 0:
+        _oled_draw_str2x(bmp, 5, 0, f"= {format_fixed_x100(val_x100)}")
+    elif status == 2:
+        _oled_draw_str2x(bmp, 5, 0, "DIV 0")
+    else:
+        _oled_draw_str2x(bmp, 5, 0, "ERR")
+    return bmp
+
+
+# Common-anode 7-segment display map (a, b, c, d, e, f, g) matching RD4..RD7, RB3..RB5
+_SEG7_MAP = {
+    "0": (1, 1, 1, 1, 1, 1, 0), "1": (0, 1, 1, 0, 0, 0, 0),
+    "2": (1, 1, 0, 1, 1, 0, 1), "3": (1, 1, 1, 1, 0, 0, 1),
+    "4": (0, 1, 1, 0, 0, 1, 1), "5": (1, 0, 1, 1, 0, 1, 1),
+    "6": (1, 0, 1, 1, 1, 1, 1), "7": (1, 1, 1, 0, 0, 0, 0),
+    "8": (1, 1, 1, 1, 1, 1, 1), "9": (1, 1, 1, 1, 0, 1, 1),
+    "-": (0, 0, 0, 0, 0, 0, 1), "E": (1, 0, 0, 1, 1, 1, 1),
+    " ": (0, 0, 0, 0, 0, 0, 0),
+}
+
+
+class SevenSegCanvas(tk.Canvas):
+    """Hardware-faithful common-anode 7-segment LED widget."""
+
+    def __init__(self, master):
+        super().__init__(master, width=76, height=112, bg="#140707",
+                         highlightthickness=2, highlightbackground="#3a1616")
+        polys = [
+            (18, 12, 58, 12, 52, 20, 24, 20),   # a
+            (60, 14, 66, 20, 62, 52, 54, 46),   # b
+            (54, 58, 62, 54, 58, 92, 50, 86),   # c
+            (16, 90, 52, 90, 56, 98, 12, 98),   # d
+            (12, 56, 20, 60, 16, 88, 8, 92),    # e
+            (16, 16, 24, 22, 20, 48, 12, 52),   # f
+            (18, 50, 52, 50, 56, 54, 52, 58, 18, 58, 14, 54),  # g
+        ]
+        self._segs = [self.create_polygon(*pts, fill="#2c0e0e", outline="#1a0808") for pts in polys]
+        self._dp = self.create_oval(62, 92, 70, 100, fill="#2c0e0e", outline="#1a0808")
+        self.set_char("-")
+
+    def set_char(self, ch: str, dot: bool = False):
+        bits = _SEG7_MAP.get(ch, _SEG7_MAP[" "])
+        for sid, on in zip(self._segs, bits):
+            self.itemconfig(sid, fill="#ff3b30" if on else "#2c0e0e")
+        self.itemconfig(self._dp, fill="#ff3b30" if dot else "#2c0e0e")
+
+
+class TactileButton(tk.Canvas):
+    """Physical round push button (Red Predict RB2 / Black Clear RB1) with press travel."""
+
+    def __init__(self, master, label: str, fill: str, pressed_fill: str, command):
+        super().__init__(master, width=108, height=96, bg="#18221d", highlightthickness=0, cursor="hand2")
+        self._fill = fill
+        self._pressed_fill = pressed_fill
+        self._command = command
+        # Bezel + 3D cap
+        self.create_oval(22, 10, 86, 74, fill="#0b0e12", outline="#3c4654", width=2)
+        self._cap = self.create_oval(27, 13, 81, 67, fill=fill, outline="#7a8494", width=1)
+        self._gloss = self.create_arc(33, 18, 75, 58, start=40, extent=100, style=tk.ARC, outline="#ffffff", width=2)
+        self.create_text(54, 85, text=label, fill="#d7e3dc", font=("Menlo", 9, "bold"))
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<ButtonRelease-1>", self._on_release)
+
+    def _on_press(self, _e):
+        self.itemconfig(self._cap, fill=self._pressed_fill)
+        self.move(self._cap, 0, 2)
+        self.move(self._gloss, 0, 2)
+
+    def _on_release(self, _e):
+        self.itemconfig(self._cap, fill=self._fill)
+        self.coords(self._cap, 27, 13, 81, 67)
+        self.coords(self._gloss, 33, 18, 75, 58)
+        if self._command:
+            self._command()
 
 
 class LocalPIC18Sim:
@@ -185,41 +339,83 @@ class PIC18CalcApp:
         self.status_var = tk.StringVar(value="初始化中...")
         ttk.Label(bar, textvariable=self.status_var, font=("Helvetica", 11, "bold")).pack(side=tk.RIGHT)
 
-        # ILI9341 TFT LCD Display Area (simulated dark LCD header)
-        lcd = tk.Frame(main, bg="#0b1220", highlightbackground="#2d4a7c", highlightthickness=2, padx=12, pady=8)
+        # Main layout: Left = ILI9341 TFT LCD + XPT2046 Touch Pad | Right = Hardware OLED + 7-Seg + Physical Buttons
+        body = ttk.Frame(main)
+        body.pack(fill=tk.BOTH, expand=True)
+        left = ttk.Frame(body)
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        # ILI9341 TFT LCD Display Area (dark TFT header + pure black active touch canvas)
+        lcd = tk.Frame(left, bg="#070b12", highlightbackground="#2d4a7c", highlightthickness=2, padx=12, pady=8)
         lcd.pack(fill=tk.X, pady=(0, 6))
-        tk.Label(lcd, text="ILI9341 320×240  ·  2L LeNet-Tiny CNN (98.4% MNIST) + 增量快取",
-                 bg="#0b1220", fg="#6ea8fe", font=("Menlo", 10)).pack(anchor="w")
-        lcd_row = tk.Frame(lcd, bg="#0b1220")
+        tk.Label(lcd, text="ILI9341 320×240 TFT + XPT2046 Touch  ·  2L LeNet-Tiny CNN + 增量快取",
+                 bg="#070b12", fg="#6ea8fe", font=("Menlo", 10)).pack(anchor="w")
+        lcd_row = tk.Frame(lcd, bg="#070b12")
         lcd_row.pack(fill=tk.X, pady=(4, 0))
-        self.expr_var = tk.StringVar(value="在下方手寫算式 (0–9 + - × ÷ ( ) . =)")
+        self.expr_var = tk.StringVar(value="在黑色觸控螢幕手寫算式 (0–9 + - × ÷ ( ) . =)")
         self.ans_var = tk.StringVar(value="")
-        tk.Label(lcd_row, textvariable=self.expr_var, bg="#0b1220", fg="#e6edf3",
+        tk.Label(lcd_row, textvariable=self.expr_var, bg="#070b12", fg="#ffffff",
                  font=("Menlo", 19)).pack(side=tk.LEFT)
-        tk.Label(lcd_row, textvariable=self.ans_var, bg="#0b1220", fg="#48d69c",
+        tk.Label(lcd_row, textvariable=self.ans_var, bg="#070b12", fg="#48d69c",
                  font=("Menlo", 24, "bold")).pack(side=tk.RIGHT)
 
-        # XPT2046 Touch Writing Area
-        self.canvas = tk.Canvas(main, width=CANVAS_W, height=CANVAS_H, bg="#16181d",
-                                highlightthickness=2, highlightbackground="#3b4252", cursor="pencil")
+        # Authentic ILI9341 BLACK (#000000) screen + WHITE (#ffffff) ink strokes
+        self.canvas = tk.Canvas(left, width=CANVAS_W, height=CANVAS_H, bg="#000000",
+                                highlightthickness=3, highlightbackground="#2d4a7c", cursor="pencil")
         self.canvas.pack()
-        self.canvas.create_line(0, CANVAS_H // 2, CANVAS_W, CANVAS_H // 2, fill="#242832", dash=(4, 6))
+        self.canvas.create_line(0, CANVAS_H // 2, CANVAS_W, CANVAS_H // 2, fill="#1f2937", dash=(4, 6))
         self.canvas.bind("<ButtonPress-1>", self._on_down)
         self.canvas.bind("<B1-Motion>", self._on_move)
         self.canvas.bind("<ButtonRelease-1>", self._on_up)
 
-        btns = ttk.Frame(main)
+        btns = ttk.Frame(left)
         btns.pack(fill=tk.X, pady=(8, 0))
-        ttk.Button(btns, text="立即計算 (Enter)", command=self.on_eval).pack(side=tk.LEFT, padx=3)
         ttk.Button(btns, text="復原上一筆 (Backspace)", command=self.on_undo).pack(side=tk.LEFT, padx=3)
-        ttk.Button(btns, text="清除畫布 (Esc)", command=self.on_clear).pack(side=tk.LEFT, padx=3)
         self.info_var = tk.StringVar(value="0 筆畫")
         ttk.Label(btns, textvariable=self.info_var, font=("Menlo", 11)).pack(side=tk.RIGHT)
+
+        # Right-hand Hardware Rig Simulation Panel (OLED + 7-Seg + Red/Black Tactile Switches)
+        rig = tk.Frame(body, bg="#18221d", highlightbackground="#2f4538", highlightthickness=2, padx=12, pady=10)
+        rig.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 0))
+        tk.Label(rig, text="實體硬體模擬面板", bg="#18221d", fg="#9adbb8",
+                 font=("Helvetica", 12, "bold")).pack(anchor="w", pady=(0, 8))
+
+        tk.Label(rig, text="1.3\" I2C OLED (128×64)", bg="#18221d", fg="#b8c9bf",
+                 font=("Menlo", 10)).pack(anchor="w")
+        self.oled_lbl = tk.Label(rig, bg="#040810", highlightbackground="#38495c", highlightthickness=2)
+        self.oled_lbl.pack(pady=(3, 12))
+        self._oled_photo = None
+        self._update_oled("boot")
+
+        seg_box = tk.Frame(rig, bg="#18221d")
+        seg_box.pack(fill=tk.X, pady=(0, 12))
+        tk.Label(seg_box, text="共陽極七段顯示器\n(RD4..7 / RB3..5)", bg="#18221d", fg="#b8c9bf",
+                 font=("Menlo", 10), justify=tk.LEFT).pack(side=tk.LEFT, anchor="n")
+        self.seg7 = SevenSegCanvas(seg_box)
+        self.seg7.pack(side=tk.RIGHT)
+
+        tk.Label(rig, text="實體按鍵 (Active Low)", bg="#18221d", fg="#b8c9bf",
+                 font=("Menlo", 10)).pack(anchor="w", pady=(2, 4))
+        sw_row = tk.Frame(rig, bg="#18221d")
+        sw_row.pack()
+        TactileButton(sw_row, "PREDICT (RB2)", "#d93025", "#8c1911", self.on_eval).pack(side=tk.LEFT, padx=4)
+        TactileButton(sw_row, "CLEAR (RB1)", "#2c313a", "#111317", self.on_clear).pack(side=tk.LEFT, padx=4)
 
         self.root.bind("<Return>", lambda _e: self.on_eval())
         self.root.bind("<space>", lambda _e: self.on_eval())
         self.root.bind("<BackSpace>", lambda _e: self.on_undo())
         self.root.bind("<Escape>", lambda _e: self.on_clear())
+
+    def _update_oled(self, mode: str, expr: str = "", status: int = 0, val_x100: int = 0):
+        bmp = render_oled_bitmap(mode, expr, status, val_x100)
+        up = np.repeat(np.repeat(bmp, 2, axis=0), 2, axis=1)  # 128x256 (HxW)
+        rgb = np.empty((128, 256, 3), dtype=np.uint8)
+        rgb[:, :, 0] = np.where(up, 126, 5)
+        rgb[:, :, 1] = np.where(up, 232, 10)
+        rgb[:, :, 2] = np.where(up, 250, 18)
+        ppm = b"P6\n256 128\n255\n" + rgb.tobytes()
+        self._oled_photo = tk.PhotoImage(data=ppm, format="PPM")
+        self.oled_lbl.config(image=self._oled_photo)
 
     def _on_mode_toggle(self):
         if self.use_sim.get():
@@ -266,7 +462,7 @@ class PIC18CalcApp:
         self.cur_stroke = [(x, y)]
         self.cur_flat = [x, y, x + 1, y]
         self.strokes.append(self.cur_stroke)
-        lid = self.canvas.create_line(*self.cur_flat, fill="#f0f6fc", width=4,
+        lid = self.canvas.create_line(*self.cur_flat, fill="#ffffff", width=6,
                                       capstyle=tk.ROUND, joinstyle=tk.ROUND)
         self.cur_line_id = lid
         self.stroke_items.append(lid)
@@ -317,10 +513,12 @@ class PIC18CalcApp:
         self.cur_line_id = None
         self.overlay_ids.clear()
         self.canvas.delete("all")
-        self.canvas.create_line(0, CANVAS_H // 2, CANVAS_W, CANVAS_H // 2, fill="#242832", dash=(4, 6))
+        self.canvas.create_line(0, CANVAS_H // 2, CANVAS_W, CANVAS_H // 2, fill="#1f2937", dash=(4, 6))
         self.info_var.set("0 筆畫")
-        self.expr_var.set("在下方手寫算式 (0–9 + - × ÷ ( ) . =)")
+        self.expr_var.set("在黑色觸控螢幕手寫算式 (0–9 + - × ÷ ( ) . =)")
         self.ans_var.set("")
+        self._update_oled("boot")
+        self.seg7.set_char("-")
         use_sim = self.use_sim.get()
         def _do_clear():
             if use_sim and self.sim is not None:
@@ -425,10 +623,14 @@ class PIC18CalcApp:
                 self.expr_var.set(pretty if pretty else "(空)")
                 if status == 0:
                     self.ans_var.set(f"= {format_fixed_x100(val_x100)}")
+                    self.seg7.set_char(str((abs(val_x100) // 100) % 10), dot=(val_x100 % 100 != 0))
                 elif status == 2:
                     self.ans_var.set("= DIV 0")
+                    self.seg7.set_char("E")
                 else:
                     self.ans_var.set("…")
+                    self.seg7.set_char("-")
+                self._update_oled("result", expr, status, val_x100)
                 tag = "模擬" if use_sim else "PIC18"
                 self.info_var.set(f"{ns} 筆 / {np_tot} 點 · {tag} {ms:.1f} ms{cnn_info}")
         if self.pending_eval and self.strokes:

@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT_DIR / "pc_client"))
 sys.path.insert(0, str(ROOT_DIR / "training"))
 
 from train_calc_model import generate_symbol_strokes
-from calc_uart import LocalPIC18Sim, pack_strokes_packet, format_fixed_x100
+from calc_uart import LocalPIC18Sim, pack_strokes_packet, format_fixed_x100, render_oled_bitmap
 
 
 def synthesize_expression_canvas(expr_str, rng):
@@ -80,7 +80,15 @@ def main():
         rec2 = "".join(chr(raw2[2 + i * 5]) for i in range(nc2))
         assert rec2 == "12+34" and p2[4] == 1 and p2[5] == 5, f"Incremental cache failed: rec={rec2}, prof={list(p2)}"
         print(f"  Incremental cache check: first eval CNN {p1[4]}/{p1[5]} -> after adding '4': CNN {p2[4]}/{p2[5]} (rec='{rec2}') PASS!")
-        print(f"PASS all {passed}/{len(cases)} expressions + incremental real-time cache verification!")
+
+        bmp_boot = render_oled_bitmap("boot")
+        bmp_res = render_oled_bitmap("result", "12+34=", 0, 4600)
+        bmp_div0 = render_oled_bitmap("result", "9/0", 2, 0)
+        assert bmp_boot.shape == (64, 128) and bmp_boot.dtype == np.uint8 and int(bmp_boot.sum()) > 100
+        assert bmp_res.shape == (64, 128) and int(bmp_res.sum()) > 100 and not np.array_equal(bmp_boot, bmp_res)
+        assert bmp_div0.shape == (64, 128) and int(bmp_div0.sum()) > 50
+        print(f"  Hardware OLED renderer check: boot={int(bmp_boot.sum())}px, res={int(bmp_res.sum())}px, div0={int(bmp_div0.sum())}px PASS!")
+        print(f"PASS all {passed}/{len(cases)} expressions + incremental real-time cache + OLED renderer verification!")
     finally:
         sim.close()
 
