@@ -1,10 +1,10 @@
 """
-Train & export PIC18F4520 v19 dual-stage face recognition weights (/face.X/f.h):
-  - Focus 48x48 (256 -> 24): Center-Weighted Oval 5x5 d=2 edges + Joint Fisherface
-  - Glance 24x24 (144 -> 24): Oval 3x3 edges -> 3x3x16 CellNorm -> Ridge-aligned
-    directly into the Focus 24D embedding space for Dual-EEPROM Shared-Space GFNet!
+Train & export PIC18F4520 v22 Dual-512d + 2-Layer ResMLP face recognition weights (/face.X/f.h):
+  - Branch 1 (256d): Center-Weighted Oval 5x5 d=2 edges (64 x 4x4 CellNorm)
+  - Branch 2 (256d): 0-Mult 3x3 Bit-LBP texture (256d histogram over 4x4 grid)
+  - Head: 2-Layer INT8 ResMLP (512 -> 24 -> 24, skip=144) trained without YuNet using pure INTER_NEAREST
 Exports exact integer OVAL_XLO[44] and OVAL21_XLO[21] tables into f.h so Python
-and PIC18 C are 100% bit-for-bit identical.
+and PIC18 C are 100% bit-for-bit identical (legacy Glance helpers retained for compatibility).
 """
 import argparse
 import math
@@ -320,7 +320,7 @@ def synth_face_25d_view(face_gray: np.ndarray, yaw_deg=0.0, pitch_deg=0.0, roll_
 
 
 def load_scut_asian(scut_dir: Path, max_imgs=800):
-    """Load SCUT-FBP5500 East Asian young-adult faces (350x350) cropped around Haar face region."""
+    """Load SCUT-FBP5500 East Asian young-adult faces (350x350) with centered crop."""
     if not scut_dir.exists():
         return []
     imgs = []
@@ -337,7 +337,7 @@ def load_scut_asian(scut_dir: Path, max_imgs=800):
 
 
 def _shift_scale_48(y48, dx=0.0, dy=0.0, scale=1.0):
-    """Apply Haar-box shift and scale jitter on a 48x48 frame."""
+    """Apply crop-box shift and scale jitter on a 48x48 frame."""
     mat = np.float32([[scale, 0, 24.0 * (1.0 - scale) + dx], [0, scale, 24.0 * (1.0 - scale) + dy]])
     return cv2.warpAffine(y48, mat, (48, 48), borderMode=cv2.BORDER_REPLICATE)
 
@@ -357,7 +357,7 @@ def _add_synth_glasses_48(im48, rng):
 
 
 def make_light_indoor_augs(face_gray, rng, n_augs=4):
-    """Generate light-indoor-wall (165..240) + 2.5D small head turn + gentle light + Haar jitter crops."""
+    """Generate light-indoor-wall (165..240) + 2.5D small head turn + gentle light + crop-box jitter."""
     s = 128
     face128 = cv2.resize(face_gray, (s, s), interpolation=cv2.INTER_LINEAR)
     xx_r = np.linspace(-1.0, 1.0, 176, dtype=np.float32)[None, :]

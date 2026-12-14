@@ -130,8 +130,8 @@ def run_webcam(sim: PIC18Simulator, cam_idx: int, manual_guide: bool = True):
     saved_idx = 0
     cam_zoom = 1.0
     stats = {"tp": 0, "id_total": 0, "fa": 0, "stranger_total": 0}
-    win = "PIC18 v20 Self-Verify (Dual-Scale 320d)"
-    print("Webcam ready: [0-9] ID | [r] 1-Shot | [4] 4-View | [t] Test-ID | [u] Test-Stranger | [m] Mask/Haar | [+/-] Zoom [z] 1.0x | [s] Save | [c] Clear | [q] Quit")
+    win = "PIC18 v22 Self-Verify (Dual-512d + ResMLP)"
+    print("Webcam ready: [0-9] ID | [r] 1-Shot | [4] 4-View | [t] Test-ID | [u] Test-Stranger | [m] Mask/Square | [+/-] Zoom [z] 1.0x | [s] Save | [c] Clear | [q] Quit")
 
     try:
         while True:
@@ -170,7 +170,7 @@ def run_webcam(sim: PIC18Simulator, cam_idx: int, manual_guide: bool = True):
                 vis[12:144, vw - 144:vw - 12] = cv2.cvtColor(thumb, cv2.COLOR_GRAY2BGR)
                 cv2.rectangle(vis, (vw - 144, 12), (vw - 12, 144), box_color, 1)
 
-            mode_tag = "MASK" if manual_guide else f"HAAR:{conf}%"
+            mode_tag = "MASK" if manual_guide else "SQUARE"
             if y48 is None:
                 status_txt = "NO FACE"
                 status_col = (150, 150, 150)
@@ -217,7 +217,7 @@ def run_webcam(sim: PIC18Simulator, cam_idx: int, manual_guide: bool = True):
                 cam_zoom = 1.0
             elif key == ord("m"):
                 manual_guide = not manual_guide
-                print(f"[mode] {'Manual Guide Mask' if manual_guide else 'PIC18 Haar Auto-Locate'}")
+                print(f"[mode] {'Manual Guide Mask' if manual_guide else 'Full Centered Square'}")
             elif key == ord("r"):
                 if y48 is None:
                     print("[enroll] No face locked.")
@@ -339,7 +339,7 @@ def main():
     ap.add_argument("--slots", type=int, default=20, choices=(10, 20), help="EEPROM slot capacity (default 20)")
     ap.add_argument("--load-dir", type=Path, default=None, help="Optional folder of <id>_*.png to preload")
     ap.add_argument("--4view", dest="use_4view", action="store_true", help="Preload --load-dir using 4-view augmentation")
-    ap.add_argument("--haar", action="store_true", help="Use PIC18 Haar auto-locate instead of PC manual guide mask")
+    ap.add_argument("--haar", action="store_true", help="Use full centered square crop instead of PC manual guide mask (legacy flag)")
     ap.add_argument("--self-test", action="store_true", help="Run headless verification without webcam")
     args = ap.parse_args()
 

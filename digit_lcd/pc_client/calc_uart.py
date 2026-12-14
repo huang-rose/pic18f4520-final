@@ -1,9 +1,9 @@
 """
 PIC18F4520 Real-Time Handwritten Math Calculator — ILI9341 + XPT2046 Touch Reference (calc_uart.py)
 Simulates an ILI9341 (320x240) + XPT2046 (12-bit SPI resistive touch) front-end:
-  - 3-point median filter (XPT2046 resistive bounce rejection) + coordinate quantization (0..255 x 0..63)
-  - Real-time PENIRQ pen-up trigger (180ms debounce -> live recognition after EVERY stroke!)
-  - PIC18 runs 2-Layer LeNet-Tiny CNN (98.4% real MNIST) + Incremental Per-Char Cache + Shunting-Yard parser!
+  - 3-point median filter (XPT2046 resistive bounce rejection) + coordinate quantization (0..255 x 0..140)
+  - Real-time PENIRQ pen-up trigger (320ms debounce -> live recognition after EVERY stroke!)
+  - PIC18 runs 2-Layer LeNet-Tiny CNN (98.4% real MNIST) + Incremental Per-Char Cache + Iterative Shunting-Yard parser + Hardware Rig UI (OLED 128x64 + 7-Segment + Red/Black buttons)!
 """
 import argparse
 import os
@@ -54,7 +54,7 @@ def xpt2046_median3(pts):
 
 
 def pack_strokes_packet(strokes_canvas):
-    """XPT2046-equivalent sampling: 3-pt median filter + distance dedup -> 0..255 x 0..63."""
+    """XPT2046-equivalent sampling: 3-pt median filter + distance dedup -> 0..255 x 0..140."""
     packed = []
     tot = 0
     for raw_pts in strokes_canvas[:MAX_STROKES]:

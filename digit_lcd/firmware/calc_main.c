@@ -1,9 +1,9 @@
 // PIC18F4520 Standalone Handwritten Math Expression Calculator (calc_main.c)
 //   Input (UART 115200): Raw XPT2046/ILI9341 strokes (0..255 x 0..140, 1:1 aspect), zero PC AI!
 //   On-Chip Pipeline:
-//     1. Multi-Stroke Grouping & Left-to-Right Character Segmentation (up to 24 strokes / 20 chars)
-//     2. 16x16 Directional Stroke Density (4x4x4) + 4 Topological Features -> 68->48(ReLU)->18 INT8 MLP
-//     3. Recursive-Descent Math Parser (multi-digit, decimals, + - * /, nested (), unary -, div0 guard)
+//     1. Multi-Stroke Grouping & Left-to-Right Character Segmentation (up to 20 strokes / 16 chars / 180 pts)
+//     2. 16x16 2-bit -> 2-Layer LeNet-Tiny INT8 CNN (Conv1 3x3 1->8 + MaxPool -> Conv2 3x3 8->24 + MaxPool = 216) + 4 Topo = 220 -> 18 symbols + Incremental Per-Char Cache
+//     3. Iterative Shunting-Yard Math Parser (multi-digit, decimals, + - * /, nested (), unary -, div0 guard, 0 recursion)
 //     4. 1.3" I2C OLED (RC3/RC4, 0x78, SH1106) live expression + large answer display
 #pragma config OSC = INTIO67, FCMEN = OFF, IESO = OFF
 #pragma config PWRT = ON, BOREN = OFF, WDT = OFF

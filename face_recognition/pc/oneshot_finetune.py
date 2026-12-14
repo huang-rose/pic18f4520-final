@@ -1,10 +1,9 @@
 """
-Level 2 PC-Side One-Shot Fine-Tuning for PIC18F4520 v19 GFNet:
+Level 2 PC-Side One-Shot Fine-Tuning & Zero-Haar Benchmark for PIC18F4520 v22:
   - --capture <id> [--name <label>]: capture 1 webcam photo into samples/<id>_<label>.png
-  - --benchmark: verify Level-2 1-shot fine-tuning vs Generic v19 on 5 unseen Olivetti people
+  - --benchmark: verify Level-2 1-shot fine-tuning vs Generic v22 (512d + ResMLP) on 5 unseen Olivetti people
   - default (--dir samples [--build]): augment 1 photo per target x100, fit Target-Focused
-    Joint Fisherface (W_EMB_T, B_EMB) + Shared-Space Glance Ridge (W_GLANCE, B_GLANCE),
-    export /face.X/f.h, and optionally compile face.X.production.hex.
+    Fisherface (W_EMB_T, B_EMB), export f.h, and optionally compile face.X.production.hex.
 """
 import argparse
 import ctypes as C
@@ -105,7 +104,7 @@ def fit_weighted_glance_ridge(Xg_neg, Xf_neg, Xg_tgt, Xf_tgt, wf_q, bf_q, w_tgt=
 
 
 def extract_face_roi_128(gray_img: np.ndarray, haar_lib=None):
-    """Locate face with PIC18 v19 Haar if available; fallback to padded detection or center crop."""
+    """Extract centered square ROI resized to 128x128 (or use external locator if provided)."""
     h, w = gray_img.shape[:2]
     side = min(h, w)
     x0, y0 = (w - side) // 2, (h - side) // 2
@@ -150,7 +149,7 @@ def augment_oneshot_face(face128: np.ndarray, bgs: list, n_aug=100, seed=4520):
     """
     Synthesize `n_aug` realistic PIC18 camera variations from 1 cropped 128x128 face:
     2.5D head turn (+/-12 deg yaw, +/-8 deg pitch, +/-6 deg roll), 3D indoor shading, glare,
-    Haar box shift (+/-3.5px @48x48), scale (0.86..1.14x), and 80% light indoor wall blend.
+    Crop-box shift (+/-3.5px @48x48), scale (0.86..1.14x), and 80% light indoor wall blend.
     Returns list of im48_uint8 crops.
     """
     rng = np.random.default_rng(seed)
@@ -203,7 +202,7 @@ def augment_oneshot_face(face128: np.ndarray, bgs: list, n_aug=100, seed=4520):
 
 
 def load_background_negatives(max_scut_ids=500, max_lfw_ids=260):
-    """Extract v20 320d negative classes: SCUT East Asian (500 IDs) + Olivetti (25 IDs)."""
+    """Extract v22 512d negative classes: SCUT East Asian (500 IDs) + Olivetti (25 IDs)."""
     oliv = load_olivetti(DATASET_DIR / "olivettifaces.mat")
     scut_imgs = load_scut_asian(DATASET_DIR / "scut_asian", max_imgs=max_scut_ids + 100)
     use_scut = len(scut_imgs) >= 300
@@ -497,12 +496,12 @@ def finetune_from_dir(img_dir: Path, alpha_target=0.65, n_aug=100, do_build=Fals
     Xf_tgt = np.asarray(Xf_tgt)
     yt = np.asarray(yt, dtype=np.int32)
     n_targets = len(set(yt.tolist()))
-    print(f"Fitting Target-Focused v20 320d Fisherface ({n_targets} target(s) x{n_aug} + {int(yn.max())+1} neg classes, alpha_sb={alpha_target})...")
+    print(f"Fitting Target-Focused v22 512d Fisherface ({n_targets} target(s) x{n_aug} + {int(yn.max())+1} neg classes, alpha_sb={alpha_target})...")
     wf_q, bf_q = fit_weighted_fisherface(Xf_neg, yn, Xf_tgt, yt, alpha_sb=alpha_target, alpha_sw=0.20, reg=0.03)
 
     out_fh = PIC / "f.h"
     export_fh_v20(out_fh, wf_q, bf_q)
-    print(f"Exported Level-2 v20 320d weights -> {out_fh}")
+    print(f"Exported Level-2 v22 weights -> {out_fh}")
 
     if do_build:
         cmd = [
@@ -513,7 +512,7 @@ def finetune_from_dir(img_dir: Path, alpha_target=0.65, n_aug=100, do_build=Fals
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Level-2 PC-Side One-Shot Fine-Tuning for PIC18 v19")
+    ap = argparse.ArgumentParser(description="Level-2 PC-Side One-Shot Fine-Tuning for PIC18 v22")
     ap.add_argument("--capture", type=int, default=None, help="Capture 1 webcam photo for ID (0..9)")
     ap.add_argument("--name", type=str, default="user", help="Optional label for captured photo")
     ap.add_argument("--cam", type=int, default=0, help="Camera index for --capture")

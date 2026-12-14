@@ -693,7 +693,7 @@ class PIC18FaceApp:
         self.remove_bg=tk.BooleanVar(value=False)
         opt_row = ttk.Frame(top)
         opt_row.grid(row=2, column=1, sticky="ew")
-        ttk.Checkbutton(opt_row, text="改用 PIC18 Haar 自動定位", variable=self.active_roi, command=self._reset_sensor_win).pack(side=tk.LEFT)
+        ttk.Checkbutton(opt_row, text="改用全畫面方框 (關閉遮罩)", variable=self.active_roi, command=self._reset_sensor_win).pack(side=tk.LEFT)
         ttk.Checkbutton(opt_row, text="去背＋白底", variable=self.remove_bg, command=self._invalidate).pack(side=tk.LEFT, padx=(10, 0))
         ttk.Checkbutton(opt_row, text="五位置", variable=self.full, command=self._invalidate).pack(side=tk.LEFT, padx=(10, 0))
 

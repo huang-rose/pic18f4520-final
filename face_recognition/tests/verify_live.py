@@ -1,4 +1,4 @@
-"""Headless check with actual worker thread, no camera or hardware writes (v13 48x48 multi-scale)."""
+"""Headless check with actual worker thread, no camera or hardware writes (48x48 UART live scheduler)."""
 from pathlib import Path
 import sys
 from unittest.mock import Mock
@@ -77,7 +77,7 @@ def run():
         assert not app.live.get() and "重新連線" in app.status_var.get()
     finally:
         app.executor.shutdown()
-    print("PASS v13 48x48 multi-scale latest frame, rate, train priority, pause, image switch, single shot, serial failure")
+    print("PASS 48x48 UART live scheduler: latest frame, rate, train priority, pause, image switch, single shot, serial failure")
 
 if __name__ == "__main__":
     run()
