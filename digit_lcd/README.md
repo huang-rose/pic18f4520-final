@@ -1,33 +1,55 @@
-# PIC18F4520 TinyML Handwritten Digit Recognition 
+# PIC18F4520 TinyML Handwritten Digit & Math Expression Recognition
 
-在 8 位元微控制器 **PIC18F4520**（32 KB Flash、1.5 KB SRAM、無 FPU）上實作純整數 **INT8 量化多層感知器（MLP）**，整合 TFT LCD、Touch、七段顯示器及實體按鈕，完成 0–9 手寫數字辨識。
+本目錄包含兩套手寫辨識版本：
+1. **實體 LCD 單數字辨識（`firmware/main.c`）**：整合 ILI9341 TFT LCD、XPT2046 Touch、七段顯示器與實體按鈕，單晶片完成 0–9 辨識（來自 `huang-rose/LCD-Integration`）。
+2. **手寫算式計算機 ＋ PC 虛擬觸控板模擬（`firmware/calc_main.c` + `pc_client/calc_uart.py`）**：
+   * 模擬 **ILI9341 (320×240) + XPT2046 電阻觸控（3 點中值去抖＋抬筆 320 ms 自動送出）**，支援**連接實機 PIC18（UART 115200 bps）**或**純本機 C 模擬（免接硬體）**。
+   * PIC18 端執行多筆畫分字、**2-Layer LeNet-Tiny INT8 CNN（`calc_model.h`）**、逐字增量快取（Incremental Cache，新增筆畫只重算變動字元）、遞迴下降數學解析器（支援多位數、小數、四則運算、括號、負號、除以零防護）與 I2C OLED 顯示（XC8 `-O2`：Flash `18,308 / 32,768 B = 55.9%`、RAM `1,504 / 1,536 B = 97.9%`）。
 
-本版本延續原本 UART Demo 的 MLP 模型，將手寫輸入、影像前處理及神經網路推論整合至 PIC18F4520，使系統不需要依賴電腦即可完成辨識。
+### Quickstart：手寫算式計算機（虛擬觸控板 / 本機模擬 / 實機 UART）
+```bash
+cd digit_lcd
+pip install pyserial numpy opencv-python
 
+# 1. 免接 PIC18 硬體：啟動虛擬觸控板 ＋ 本機 C 模擬（與實機 calc_main.c 完全一致）
+python3 pc_client/calc_uart.py --sim
 
-## 目錄結構
+# 2. 沒有實體 LCD／觸控板時：用 PC 虛擬觸控板透過 UART 控制實機 PIC18（先燒錄 firmware/calc.production.hex）
+python3 pc_client/calc_uart.py --port /dev/cu.usbserial-1130
+
+# 3. 自動化端對端驗證（6 組多字元算式 + 增量快取測試）
+python3 tests/test_calc_protocol.py
+```
+
+---
+
+## 目錄結構（含原始 LCD Integration 與新增計算機模組）
 
 ```text
-pic18f4520-final/
+digit_lcd/
 ├── firmware/
-│   ├── main.c              # 硬體控制與系統流程
-│   ├── ink_map.c           # Bitmap 筆跡記錄
-│   ├── ink_map.h           # Bitmap 函式宣告
-│   ├── img_prep.c          # 影像前處理
-│   ├── img_prep.h          # 影像前處理函式宣告
-│   ├── mlp_run.c           # INT8 MLP 推論
-│   ├── mlp_run.h           # MLP 函式宣告
-│   └── weights.h           # INT8 權重與 Bias
+│   ├── main.c              # 實體 LCD+Touch 單數字辨識主程式
+│   ├── ink_map.c / .h      # Bitmap 筆跡記錄
+│   ├── img_prep.c / .h     # 影像前處理
+│   ├── mlp_run.c / .h      # 單數字 INT8 MLP 推論
+│   ├── weights.h           # 單數字 INT8 權重
+│   ├── calc_main.c         # [整合] 手寫算式計算機韌體 (2L CNN + 增量快取 + 四則運算解析 + OLED)
+│   ├── calc_model.h        # [整合] 18 符號 (0-9 + - * / ( ) . =) 2L CNN INT8 權重
+│   └── calc.production.hex # [整合] XC8 -O2 預編譯燒錄檔
+├── pc_client/
+│   ├── calc_uart.py        # [整合] ILI9341+XPT2046 虛擬觸控板 GUI（支援 --sim 本機模擬與實機 UART）
+│   ├── pc_demo.py          # 原始 Python Tkinter 單數字 UART 介面
+│   └── requirements.txt
+├── training/
+│   ├── train_calc_model.py # [整合] 2L LeNet-Tiny CNN 訓練與 calc_model.h 匯出
+│   └── train_export.py     # 原始單數字模型訓練與 INT8 量化
+├── tests/
+│   └── test_calc_protocol.py # [整合] 6 組算式 + 增量快取自動化測試
 ├── data_collection/
 │   ├── data_collect.py     # UART 手寫資料蒐集工具
-│   └── requirements.txt   # pyserial 相依套件
+│   └── requirements.txt
 ├── dataset/
 │   └── handwritten_data.jsonl # 50 筆實際 LCD 手寫資料
-├── pc_client/
-│   ├── pc_demo.py          # 原始 Python Tkinter 手寫介面
-│   └── requirements.txt    # Python 相依套件
-├── training/
-│   └── train_export.py     # 模型訓練與 INT8 量化
 ├── image.png               # 原始 UART Demo 接線圖
 ├── .gitignore
 └── README.md
