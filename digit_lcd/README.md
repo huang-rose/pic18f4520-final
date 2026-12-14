@@ -2,22 +2,24 @@
 
 本目錄包含兩套手寫辨識版本：
 1. **實體 LCD 單數字辨識（`firmware/main.c`）**：整合 ILI9341 TFT LCD、XPT2046 Touch、七段顯示器與實體按鈕，單晶片完成 0–9 辨識（來自 `huang-rose/LCD-Integration`）。
-2. **手寫算式計算機 ＋ PC 虛擬觸控板模擬（`firmware/calc_main.c` + `pc_client/calc_uart.py`）**：
-   * 模擬 **ILI9341 (320×240) + XPT2046 電阻觸控（3 點中值去抖＋抬筆 320 ms 自動送出）**，支援**連接實機 PIC18（UART 115200 bps）**或**純本機 C 模擬（免接硬體）**。
-   * PIC18 端執行多筆畫分字、**2-Layer LeNet-Tiny INT8 CNN（`calc_model.h`）**、逐字增量快取（Incremental Cache，新增筆畫只重算變動字元）、遞迴下降數學解析器（支援多位數、小數、四則運算、括號、負號、除以零防護）與 I2C OLED 顯示（XC8 `-O2`：Flash `18,308 / 32,768 B = 55.9%`、RAM `1,504 / 1,536 B = 97.9%`）。
+2. **手寫算式計算機 ＋ PC 硬體全擬真虛擬觸控板（`firmware/calc_main.c` + `pc_client/calc_uart.py`）**：
+   * 完整模擬整組實體硬體介面與操作邏輯：**純黑底白筆跡 `ILI9341` TFT + `XPT2046` 電阻觸控（3 點中值去抖＋抬筆 320 ms 自動送出）**、**100% 移植 `calc_main.c` 字型與 2× 放大器之 `1.3" I2C OLED (128×64)` 點陣顯示**、**共陽極七段顯示器（`RD4..7 / RB3..5`）**，以及**紅色 `PREDICT (RB2)`／黑色 `CLEAR (RB1)` 實體微動按鈕**（取消勾選「抬筆即時辨識」即 100% 等效板端按鍵流程）。
+   * 支援**連接實機 PIC18（UART 115200 bps）**或**純本機 C 模擬（免接硬體）**。
+   * PIC18 端執行多筆畫分字、**2-Layer LeNet-Tiny INT8 CNN（`calc_model.h`）**、逐字增量快取（Incremental Cache，新增筆畫只重算變動字元）與遞迴下降數學解析器（支援多位數、小數、四則運算、括號、負號、除以零防護）（XC8 `-O2`：Flash `18,308 / 32,768 B = 55.9%`、RAM `1,504 / 1,536 B = 97.9%`）。
 
-### Quickstart：手寫算式計算機（虛擬觸控板 / 本機模擬 / 實機 UART）
+### Quickstart：手寫算式計算機（虛擬觸控板 ＋ 硬體面板模擬 / 實機 UART）
 ```bash
 cd digit_lcd
-pip install pyserial numpy opencv-python
+pip install -r pc_client/requirements.txt
 
-# 1. 免接 PIC18 硬體：啟動虛擬觸控板 ＋ 本機 C 模擬（與實機 calc_main.c 完全一致）
+# 1. 免接 PIC18 硬體：啟動完整硬體模擬面板（TFT 畫布 + OLED + 七段顯示器 + 紅黑實體按鈕）
 python3 pc_client/calc_uart.py --sim
 
 # 2. 沒有實體 LCD／觸控板時：用 PC 虛擬觸控板透過 UART 控制實機 PIC18（先燒錄 firmware/calc.production.hex）
 python3 pc_client/calc_uart.py --port /dev/cu.usbserial-1130
 
-# 3. 自動化端對端驗證（6 組多字元算式 + 增量快取測試）
+# 3. 自動化端對端驗證（需另裝 opencv-python；驗證 6 組算式 + 增量快取 + OLED 點陣渲染）
+pip install opencv-python
 python3 tests/test_calc_protocol.py
 ```
 
@@ -37,14 +39,14 @@ digit_lcd/
 │   ├── calc_model.h        # [整合] 18 符號 (0-9 + - * / ( ) . =) 2L CNN INT8 權重
 │   └── calc.production.hex # [整合] XC8 -O2 預編譯燒錄檔
 ├── pc_client/
-│   ├── calc_uart.py        # [整合] ILI9341+XPT2046 虛擬觸控板 GUI（支援 --sim 本機模擬與實機 UART）
+│   ├── calc_uart.py        # [整合] ILI9341+XPT2046 虛擬觸控板 + OLED + 七段顯示器 + 紅黑按鈕 GUI（支援 --sim 與 UART）
 │   ├── pc_demo.py          # 原始 Python Tkinter 單數字 UART 介面
 │   └── requirements.txt
 ├── training/
 │   ├── train_calc_model.py # [整合] 2L LeNet-Tiny CNN 訓練與 calc_model.h 匯出
 │   └── train_export.py     # 原始單數字模型訓練與 INT8 量化
 ├── tests/
-│   └── test_calc_protocol.py # [整合] 6 組算式 + 增量快取自動化測試
+│   └── test_calc_protocol.py # [整合] 6 組算式 + 增量快取 + OLED 點陣渲染自動化測試
 ├── data_collection/
 │   ├── data_collect.py     # UART 手寫資料蒐集工具
 │   └── requirements.txt
@@ -55,7 +57,7 @@ digit_lcd/
 └── README.md
 ```
 
-`pc_client` 與 `training` 保留原始版本的程式。
+`pc_client/pc_demo.py` 與 `training/train_export.py` 保留原始 `master` UART 單數字版本；`pc_client/calc_uart.py` 與 `training/train_calc_model.py` 為整合後之手寫算式計算機與硬體全擬真模擬前端。
 
 目前 `LCD-Integration` 版本使用 `data_collection/data_collect.py` 蒐集資料，不使用 `pc_demo.py` 傳送影像，若需要執行原本的 UART Demo，請切換至 `master` 分支。
 
