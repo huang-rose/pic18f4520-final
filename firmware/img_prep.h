@@ -1,10 +1,36 @@
 #ifndef IMG_PREP_H
 #define IMG_PREP_H
 #include <stdint.h>
+
 #define IMG_SIZE 8
 #define IMG_PIXELS 64
+
+// Bounding box of active ink pixels inside the 64x64 bitmap.
+typedef struct {
+    uint8_t xmin;
+    uint8_t ymin;
+    uint8_t xmax;
+    uint8_t ymax;
+} Img_BBox;
+
+// Scans the 64x64 bitmap once. Returns 1 for nonempty ink, 0 for empty.
+uint8_t Img_FindBBox(Img_BBox *bbox);
+
+// Exact 8x sub-pixel fractional area resampling into 8x8 grayscale (0..16).
+// margin_num32: numerator over 32 (e.g. 2 -> 1/16, 3 -> 3/32, 4 -> 1/8, 0 -> 0).
+void Img_ResampleExactBBox(uint8_t out[IMG_PIXELS],
+                           const Img_BBox *bbox,
+                           uint8_t margin_num32);
+
+// 5-tap bit-shift anti-aliasing + 2x gain filter in-place:
+//   out[y][x] = clamp16((4*c + u + d + l + r + 2) >> 2)
+void Img_SmoothGain5Tap(uint8_t img[IMG_PIXELS]);
+
+// Convenience wrapper: FindBBox + ResampleExactBBox + SmoothGain5Tap.
 // Returns 1 for nonempty ink, 0 for empty. Row-major output, 0..16.
+uint8_t Img_PrepareExactSmooth(uint8_t out[IMG_PIXELS], uint8_t margin_num32);
+
+// Default single-scale preparation (margin = 3/32).
 uint8_t Img_Prepare(uint8_t out[IMG_PIXELS]);
-// divisor: 8, 16, or 0 (no added margin).
-uint8_t Img_PrepareMargin(uint8_t out[IMG_PIXELS], uint8_t divisor);
+
 #endif

@@ -1266,8 +1266,12 @@ static void Rotate_Image(void)
 }
 
 static int32_t scores[10];
+static int32_t fused_scores[10];
 
-// 計算最高與次高 Score 的差值
+// Multi-scale margins as numerators over 32: 2/32 (1/16), 3/32, 4/32 (1/8)
+static const uint8_t MARGIN_NUM32[3] = { 2u, 3u, 4u };
+
+// Compute margin between highest and second-highest MLP score
 static int32_t Score_Gap(uint8_t best)
 {
     uint8_t i, second = (best == 0) ? 1 : 0;
@@ -1278,7 +1282,7 @@ static int32_t Score_Gap(uint8_t best)
 
 
 #if DATASET_EXPORT
-// 以兩個十六進位字元傳送一個 Byte，不額外配置 Bitmap 緩衝區
+// Send one byte as two hex characters without allocating an extra buffer
 static void Dataset_Hex(uint8_t value)
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -1286,7 +1290,7 @@ static void Dataset_Hex(uint8_t value)
     putch(hex[value & 0x0Fu]);
 }
 
-// 原始 Bitmap：由上到下、由左到右，每 Byte 的 bit0 為最左像素
+// Raw 64x64 bitmap: top-to-bottom, left-to-right, bit0 = leftmost pixel
 static void Dataset_Bitmap(void)
 {
     uint8_t x, y, b, k;
@@ -1304,21 +1308,21 @@ static void Dataset_Bitmap(void)
     printf("\r\n");
 }
 
-// 在原本計時及辨識結束後重新取得三種模式，避免 UART 影響計時
-static void Dataset_Send(uint8_t best_mode, uint8_t best_digit)
+// Re-run the three scales after timing completes so UART does not affect timing
+static void Dataset_Send(const Img_BBox *bbox, uint8_t best_mode, uint8_t best_digit)
 {
-    uint8_t mode, divisor, digit, i;
+    uint8_t mode, digit, i;
     int32_t gap;
-    printf("DATASET_BEGIN 1\r\n");
+    printf("DATASET_BEGIN 2\r\n");
     Dataset_Bitmap();
     for(mode = 0; mode < 3; mode++)
     {
-        divisor = (mode == 0) ? 8 : ((mode == 1) ? 16 : 0);
-        if(!Img_PrepareMargin(img, divisor)) return;
+        Img_ResampleExactBBox(img, bbox, MARGIN_NUM32[mode]);
+        Img_SmoothGain5Tap(img);
         Rotate_Image();
         digit = MLP_Scores(img, scores);
         gap = Score_Gap(digit);
-        printf("MODE %u %u %ld\r\n", (unsigned int)divisor,
+        printf("MODE %u %u %ld\r\n", (unsigned int)MARGIN_NUM32[mode],
                (unsigned int)digit, (long)gap);
         printf("IMAGE ");
         for(i = 0; i < IMG_PIXELS; i++) Dataset_Hex(img[i]);
@@ -1334,43 +1338,60 @@ static void Dataset_Send(uint8_t best_mode, uint8_t best_digit)
 
 void Predict_Task(void)
 {
-    uint8_t mode, divisor, digit, best_mode = 0, best_digit = 0;
-    int32_t gap, best_gap = 0;
+    Img_BBox bbox;
+    uint8_t mode, digit, c, best_mode = 0, best_digit = 0;
+    int32_t gap, best_gap = 0, w;
     uint32_t elapsed_ms;
 
     pen_down = 0;
 
-    // 比較三種 Margin，選擇 Gap 最大的辨識結果
+    // Multi-scale exact resampling + 5-tap smooth + gap-weighted score fusion
     Predict_Timer_Start();
+
+    if(!Img_FindBBox(&bbox))
+    {
+        (void)Predict_Timer_Stop();
+        printf("Canvas Empty\r\n");
+        return;
+    }
+
+    for(c = 0; c < 10; c++) fused_scores[c] = 0;
 
     for(mode = 0; mode < 3; mode++)
     {
-        divisor = (mode == 0) ? 8 : ((mode == 1) ? 16 : 0);
-        if(!Img_PrepareMargin(img, divisor))
-        {
-            (void)Predict_Timer_Stop();
-            printf("Canvas Empty\r\n");
-            return;
-        }
+        Img_ResampleExactBBox(img, &bbox, MARGIN_NUM32[mode]);
+        Img_SmoothGain5Tap(img);
         Rotate_Image();
         digit = MLP_Scores(img, scores);
         gap = Score_Gap(digit);
+
         if(mode == 0 || gap > best_gap)
         {
             best_gap = gap;
             best_mode = mode;
-            best_digit = digit;
         }
+
+        // Clamp weight to [1, 255] so 3 * score * w cannot overflow int32_t
+        w = gap >> 6;
+        if(w < 1) w = 1;
+        if(w > 255) w = 255;
+        for(c = 0; c < 10; c++)
+            fused_scores[c] += scores[c] * w;
     }
 
-    // 重新產生最佳 Margin 的影像至 Buffer
-    divisor = (best_mode == 0) ? 8 : ((best_mode == 1) ? 16 : 0);
-    if(!Img_PrepareMargin(img, divisor))
+    for(c = 1; c < 10; c++)
     {
-        (void)Predict_Timer_Stop();
-        return;
+        if(fused_scores[c] > fused_scores[best_digit])
+            best_digit = c;
     }
-    Rotate_Image();
+
+    // Rebuild representative best_mode image for UART output if not already in img
+    if(best_mode != 2u)
+    {
+        Img_ResampleExactBBox(img, &bbox, MARGIN_NUM32[best_mode]);
+        Img_SmoothGain5Tap(img);
+        Rotate_Image();
+    }
 
     elapsed_ms = Predict_Timer_Stop();
 
@@ -1380,7 +1401,7 @@ void Predict_Task(void)
     printf("Prediction = %u\r\n", (unsigned int)best_digit);
     printf("Recognition Time = %lu ms\r\n", (unsigned long)elapsed_ms);
 #if DATASET_EXPORT
-    Dataset_Send(best_mode, best_digit);
+    Dataset_Send(&bbox, best_mode, best_digit);
 #endif
 }
 
