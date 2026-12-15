@@ -1268,8 +1268,9 @@ static void Rotate_Image(void)
 static int32_t scores[10];
 static int32_t fused_scores[10];
 
-// Multi-scale margins as numerators over 32: 2/32 (1/16), 3/32, 4/32 (1/8)
-static const uint8_t MARGIN_NUM32[3] = { 2u, 3u, 4u };
+// Multi-scale margins over 32: 4/32 (1/8), 3/32, 2/32 (1/16).
+// Ordered so 2/32 (most frequent best_mode) runs last to skip final image rebuild.
+static const uint8_t MARGIN_NUM32[3] = { 4u, 3u, 2u };
 
 // Compute margin between highest and second-highest MLP score
 static int32_t Score_Gap(uint8_t best)
@@ -1293,18 +1294,11 @@ static void Dataset_Hex(uint8_t value)
 // Raw 64x64 bitmap: top-to-bottom, left-to-right, bit0 = leftmost pixel
 static void Dataset_Bitmap(void)
 {
-    uint8_t x, y, b, k;
+    const uint8_t *raw = Ink_Raw();
+    uint16_t i;
     printf("BITMAP ");
-    for(y = 0; y < INK_SIZE; y++)
-    {
-        for(x = 0; x < INK_SIZE; x += 8)
-        {
-            b = 0;
-            for(k = 0; k < 8; k++)
-                b |= (uint8_t)(Ink_Get(x + k, y) << k);
-            Dataset_Hex(b);
-        }
-    }
+    for(i = 0; i < INK_BYTES; i++)
+        Dataset_Hex(raw[i]);
     printf("\r\n");
 }
 
@@ -1339,8 +1333,9 @@ static void Dataset_Send(const Img_BBox *bbox, uint8_t best_mode, uint8_t best_d
 void Predict_Task(void)
 {
     Img_BBox bbox;
-    uint8_t mode, digit, c, best_mode = 0, best_digit = 0;
-    int32_t gap, best_gap = 0, w;
+    uint8_t mode, digit = 0, c, best_mode = 0, best_digit = 0;
+    uint8_t side, prev_side = 0, best_side = 0;
+    int32_t gap = 0, best_gap = 0, w;
     uint32_t elapsed_ms;
 
     pen_down = 0;
@@ -1359,16 +1354,22 @@ void Predict_Task(void)
 
     for(mode = 0; mode < 3; mode++)
     {
-        Img_ResampleExactBBox(img, &bbox, MARGIN_NUM32[mode]);
-        Img_SmoothGain5Tap(img);
-        Rotate_Image();
-        digit = MLP_Scores(img, scores);
-        gap = Score_Gap(digit);
+        side = Img_CalcSide(&bbox, MARGIN_NUM32[mode]);
+        if(mode == 0u || side != prev_side)
+        {
+            Img_ResampleExactBBox(img, &bbox, MARGIN_NUM32[mode]);
+            Img_SmoothGain5Tap(img);
+            Rotate_Image();
+            digit = MLP_Scores(img, scores);
+            gap = Score_Gap(digit);
+            prev_side = side;
+        }
 
-        if(mode == 0 || gap > best_gap)
+        if(mode == 0u || gap > best_gap)
         {
             best_gap = gap;
             best_mode = mode;
+            best_side = side;
         }
 
         // Clamp weight to [1, 255] so 3 * score * w cannot overflow int32_t
@@ -1385,8 +1386,8 @@ void Predict_Task(void)
             best_digit = c;
     }
 
-    // Rebuild representative best_mode image for UART output if not already in img
-    if(best_mode != 2u)
+    // Rebuild representative best_mode image only if img[] does not already hold best_side
+    if(best_side != prev_side)
     {
         Img_ResampleExactBBox(img, &bbox, MARGIN_NUM32[best_mode]);
         Img_SmoothGain5Tap(img);

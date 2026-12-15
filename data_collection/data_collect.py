@@ -7,7 +7,7 @@ from uuid import uuid4
 from collections import Counter
 
 DIVISORS_V1 = (8, 16, 0)
-MARGIN_NUM32_V2 = (2, 3, 4)
+MARGIN_NUM32_V2_SETS = ((2, 3, 4), (4, 3, 2))
 
 
 def parse_frame(lines, schema_version=1):
@@ -24,20 +24,25 @@ def parse_frame(lines, schema_version=1):
     bitmap = bytes.fromhex(fields(0, 'BITMAP', 1)[0])
     if len(bitmap) != 512 or not any(bitmap):
         raise ValueError('invalid/empty bitmap')
-    expected_params = DIVISORS_V1 if schema_version == 1 else MARGIN_NUM32_V2
     modes = []
-    for i, expected in enumerate(expected_params):
+    seen_params = []
+    for i in range(3):
         param, digit, gap = map(int, fields(1 + 3*i, 'MODE', 3))
         img = list(bytes.fromhex(fields(2 + 3*i, 'IMAGE', 1)[0]))
         scores = list(map(int, fields(3 + 3*i, 'SCORES', 10)))
-        if param != expected or not 0 <= digit <= 9 or len(img) != 64 or max(img) > 16:
+        if not 0 <= digit <= 9 or len(img) != 64 or max(img) > 16:
             raise ValueError('invalid mode/image')
         best = max(range(10), key=lambda j: scores[j])
         second = max(scores[j] for j in range(10) if j != digit)
         if digit != best or gap != scores[digit] - second:
             raise ValueError('inconsistent scores/gap')
+        seen_params.append(param)
         key = 'divisor' if schema_version == 1 else 'margin_num32'
         modes.append({key: param, 'image': img, 'scores': scores, 'gap': gap, 'prediction': digit})
+    if schema_version == 1 and tuple(seen_params) != DIVISORS_V1:
+        raise ValueError('invalid mode divisors')
+    if schema_version == 2 and tuple(seen_params) not in MARGIN_NUM32_V2_SETS:
+        raise ValueError('invalid mode margin_num32')
     selected, prediction = map(int, fields(10, 'RESULT', 2))
     best_mode = max(range(3), key=lambda j: modes[j]['gap'])
     if selected != best_mode:

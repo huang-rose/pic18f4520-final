@@ -19,7 +19,9 @@ typedef struct {
     uint8_t nonempty;
     uint8_t best_mode;
     uint8_t best_digit;
-    uint8_t _pad;
+    uint8_t dedup_skips;
+    uint8_t rebuild_skipped;
+    uint8_t _pad[3];
     uint8_t mode_digits[3];
     uint8_t _pad2;
     int32_t mode_gaps[3];
@@ -28,7 +30,7 @@ typedef struct {
     uint8_t best_img[64];
 } FwPortResult;
 
-static const uint8_t MARGIN_NUM32[3] = { 2u, 3u, 4u };
+static const uint8_t MARGIN_NUM32[3] = { 4u, 3u, 2u };
 
 static void rotate_image(uint8_t img[64])
 {
@@ -57,8 +59,9 @@ void fw_set_ink_bytes(const uint8_t src[INK_BYTES])
 void fw_predict(FwPortResult *res)
 {
     Img_BBox bbox;
-    uint8_t mode, digit, c, best_mode = 0, best_digit = 0;
-    int32_t gap, best_gap = 0, w;
+    uint8_t mode, digit = 0, c, best_mode = 0, best_digit = 0;
+    uint8_t side, prev_side = 0, best_side = 0;
+    int32_t gap = 0, best_gap = 0, w;
     uint8_t img[IMG_PIXELS];
     int32_t scores[10];
     int32_t fused_scores[10];
@@ -75,21 +78,31 @@ void fw_predict(FwPortResult *res)
 
     for(mode = 0; mode < 3; mode++)
     {
-        Img_ResampleExactBBox(img, &bbox, MARGIN_NUM32[mode]);
-        Img_SmoothGain5Tap(img);
-        rotate_image(img);
-        digit = MLP_Scores(img, scores);
-        gap = score_gap(scores, digit);
+        side = Img_CalcSide(&bbox, MARGIN_NUM32[mode]);
+        if(mode == 0u || side != prev_side)
+        {
+            Img_ResampleExactBBox(img, &bbox, MARGIN_NUM32[mode]);
+            Img_SmoothGain5Tap(img);
+            rotate_image(img);
+            digit = MLP_Scores(img, scores);
+            gap = score_gap(scores, digit);
+            prev_side = side;
+        }
+        else
+        {
+            res->dedup_skips++;
+        }
 
         res->mode_digits[mode] = digit;
         res->mode_gaps[mode] = gap;
         memcpy(res->mode_scores[mode], scores, sizeof(scores));
         memcpy(res->mode_imgs[mode], img, IMG_PIXELS);
 
-        if(mode == 0 || gap > best_gap)
+        if(mode == 0u || gap > best_gap)
         {
             best_gap = gap;
             best_mode = mode;
+            best_side = side;
         }
 
         w = gap >> 6;
@@ -105,11 +118,16 @@ void fw_predict(FwPortResult *res)
             best_digit = c;
     }
 
-    if(best_mode != 2u)
+    if(best_side != prev_side)
     {
         Img_ResampleExactBBox(img, &bbox, MARGIN_NUM32[best_mode]);
         Img_SmoothGain5Tap(img);
         rotate_image(img);
+        res->rebuild_skipped = 0;
+    }
+    else
+    {
+        res->rebuild_skipped = 1;
     }
 
     res->nonempty = 1;

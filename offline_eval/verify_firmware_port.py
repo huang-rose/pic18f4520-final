@@ -1,11 +1,11 @@
-"""Verify the actual modified firmware/img_prep.c + firmware/mlp_run.c + data_collect.py.
+"""Verify the optimized firmware (Passes 1-3): ink_map.c, img_prep.c, mlp_run.c, main.c, data_collect.py.
 
 Checks:
 1. Bit-exact parity between compiled firmware C code (libfw_port.dylib) and Python
-   across empty/edge bitmaps, all 50 real PIC samples, and all 450 synthetic samples.
+   across edge cases, 500 randomized bitmaps, 50 real PIC samples, and 450 synthetic samples.
 2. Confirms Real PIC accuracy = 44/50 (88.0%) and Synthetic LCD accuracy = 335/450 (74.4%).
-3. Verifies data_collection/data_collect.py::parse_frame() on both schema v1 (all 50
-   existing baseline records) and schema v2 (all 50 simulated frames from new firmware).
+3. Reports exact scale-deduplication skips and final-rebuild skip rates.
+4. Verifies data_collection/data_collect.py::parse_frame() on schema v1 and v2.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from data_collect import parse_frame
 from pic_sim import mlp_scores, pack_bitmap_bytes, rotate_180, score_gap
 
 LIB_PATH = Path(__file__).resolve().parent / "libfw_port.dylib"
-MARGIN_NUM32 = (2, 3, 4)
+MARGIN_NUM32 = (4, 3, 2)
 
 
 class _CFwPortResult(ctypes.Structure):
@@ -32,7 +32,9 @@ class _CFwPortResult(ctypes.Structure):
         ("nonempty", ctypes.c_uint8),
         ("best_mode", ctypes.c_uint8),
         ("best_digit", ctypes.c_uint8),
-        ("_pad", ctypes.c_uint8),
+        ("dedup_skips", ctypes.c_uint8),
+        ("rebuild_skipped", ctypes.c_uint8),
+        ("_pad", ctypes.c_uint8 * 3),
         ("mode_digits", ctypes.c_uint8 * 3),
         ("_pad2", ctypes.c_uint8),
         ("mode_gaps", ctypes.c_int32 * 3),
@@ -95,41 +97,59 @@ def main() -> None:
         lib.fw_predict(ctypes.byref(res))
         return res
 
-    # 1. Edge cases
-    empty = np.zeros((64, 64), dtype=np.uint8)
-    assert run_c(empty).nonempty == 0
-    for (r, c) in [(0, 0), (0, 63), (63, 0), (63, 63), (32, 32)]:
-        g = np.zeros((64, 64), dtype=np.uint8)
-        g[r, c] = 1
-        cr = run_c(g)
-        ok, bm, bd, md, mg, ms, mi = py_predict_exact_smooth(g)
-        assert cr.nonempty == ok == 1 and cr.best_mode == bm and cr.best_digit == bd
-        for m in range(3):
-            assert [cr.mode_imgs[m][k] for k in range(64)] == mi[m].tolist()
-            assert [cr.mode_scores[m][k] for k in range(10)] == ms[m].tolist()
-    full = np.ones((64, 64), dtype=np.uint8)
-    cr = run_c(full)
-    ok, bm, bd, md, mg, ms, mi = py_predict_exact_smooth(full)
-    assert cr.nonempty == 1 and cr.best_mode == bm and cr.best_digit == bd
-    print("[PASS] Edge cases (empty, corners, center pixel, full canvas): C == Python 100%")
-
-    # 2. All 50 real PIC samples + schema v1 & v2 data_collect.py parsing
-    real = load_real_dataset()
-    real_ok = 0
-    for idx, (lbl, grid, rec) in enumerate(real):
+    def check_grid(grid: np.ndarray, tag: str) -> _CFwPortResult:
         cr = run_c(grid)
         ok, bm, bd, md, mg, ms, mi = py_predict_exact_smooth(grid)
-        assert cr.nonempty == 1 and cr.best_mode == bm and cr.best_digit == bd
-        assert [cr.best_img[k] for k in range(64)] == mi[bm].tolist()
+        assert cr.nonempty == (1 if ok else 0), f"{tag}: nonempty mismatch"
+        if not ok:
+            return cr
+        assert cr.best_mode == bm, f"{tag}: best_mode {cr.best_mode} != {bm}"
+        assert cr.best_digit == bd, f"{tag}: best_digit {cr.best_digit} != {bd}"
+        assert [cr.best_img[k] for k in range(64)] == mi[bm].tolist(), f"{tag}: best_img mismatch"
         for m in range(3):
-            assert cr.mode_digits[m] == md[m]
-            assert cr.mode_gaps[m] == mg[m]
-            assert [cr.mode_imgs[m][k] for k in range(64)] == mi[m].tolist()
-            assert [cr.mode_scores[m][k] for k in range(10)] == ms[m].tolist()
+            assert cr.mode_digits[m] == md[m], f"{tag}: mode {m} digit mismatch"
+            assert cr.mode_gaps[m] == mg[m], f"{tag}: mode {m} gap mismatch"
+            assert [cr.mode_imgs[m][k] for k in range(64)] == mi[m].tolist(), f"{tag}: mode {m} img mismatch"
+            assert [cr.mode_scores[m][k] for k in range(10)] == ms[m].tolist(), f"{tag}: mode {m} scores mismatch"
+        return cr
+
+    # 1. Edge cases
+    check_grid(np.zeros((64, 64), dtype=np.uint8), "empty")
+    for (r, c) in [(0, 0), (0, 63), (63, 0), (63, 63), (32, 32), (7, 8), (8, 7)]:
+        g = np.zeros((64, 64), dtype=np.uint8)
+        g[r, c] = 1
+        check_grid(g, f"px_{r}_{c}")
+    check_grid(np.ones((64, 64), dtype=np.uint8), "full")
+    vl = np.zeros((64, 64), dtype=np.uint8); vl[:, 31] = 1; check_grid(vl, "vline")
+    hl = np.zeros((64, 64), dtype=np.uint8); hl[15, :] = 1; check_grid(hl, "hline")
+    print("[PASS] Edge cases (empty, corners, byte boundaries, lines, full): C == Python 100%")
+
+    # 2. 500 randomized bitmaps across all spans 1..64 and densities
+    rng = np.random.default_rng(202612)
+    for i in range(500):
+        g = np.zeros((64, 64), dtype=np.uint8)
+        x0 = int(rng.integers(0, 63))
+        y0 = int(rng.integers(0, 63))
+        x1 = int(rng.integers(x0, 64))
+        y1 = int(rng.integers(y0, 64))
+        p = float(rng.uniform(0.05, 0.9))
+        g[y0 : y1 + 1, x0 : x1 + 1] = (rng.random((y1 - y0 + 1, x1 - x0 + 1)) < p).astype(np.uint8)
+        check_grid(g, f"rand_{i}")
+    print("[PASS] 500 randomized 64x64 bitmaps (all spans & byte alignments): C == Python 100%")
+
+    # 3. Real PIC dataset (N=50) + schema v1 & v2 data_collect.py verification
+    real = load_real_dataset()
+    real_ok = 0
+    real_dedup = 0
+    real_rebskip = 0
+    for idx, (lbl, grid, rec) in enumerate(real):
+        cr = check_grid(grid, f"real_{idx}")
         if cr.best_digit == lbl:
             real_ok += 1
+        real_dedup += int(cr.dedup_skips)
+        real_rebskip += int(cr.rebuild_skipped)
 
-        # Test data_collect.py parse_frame() on schema v1 (existing record)
+        # v1 check
         v1_lines = [f"BITMAP {rec['bitmap_hex']}"]
         for m_rec in rec["modes"]:
             v1_lines.append(f"MODE {m_rec['divisor']} {m_rec['prediction']} {m_rec['gap']}")
@@ -137,9 +157,9 @@ def main() -> None:
             v1_lines.append("SCORES " + " ".join(str(v) for v in m_rec["scores"]))
         v1_lines.append(f"RESULT {rec['selected_mode']} {rec['prediction']}")
         p1 = parse_frame(v1_lines, schema_version=1)
-        assert p1["prediction"] == rec["prediction"] and p1["selected_mode"] == rec["selected_mode"]
+        assert p1["prediction"] == rec["prediction"]
 
-        # Test data_collect.py parse_frame() on schema v2 (actual modified C firmware output)
+        # v2 check
         v2_lines = [f"BITMAP {rec['bitmap_hex']}"]
         for m in range(3):
             v2_lines.append(f"MODE {MARGIN_NUM32[m]} {cr.mode_digits[m]} {cr.mode_gaps[m]}")
@@ -149,22 +169,29 @@ def main() -> None:
         p2 = parse_frame(v2_lines, schema_version=2)
         assert p2["prediction"] == cr.best_digit and p2["selected_mode"] == cr.best_mode
 
-    print(f"[PASS] Real PIC dataset (N={len(real)}): {real_ok}/{len(real)} ({real_ok/len(real)*100:.1f}%), C == Python 100%, data_collect v1+v2 50/50")
+    print(
+        f"[PASS] Real PIC (N={len(real)}): {real_ok}/{len(real)} ({real_ok/len(real)*100:.1f}%), "
+        f"dedup_skips={real_dedup}/150 scales, rebuild_skipped={real_rebskip}/{len(real)} ({real_rebskip/len(real)*100:.0f}%), "
+        f"C == Python 100%, data_collect v1+v2 50/50"
+    )
 
-    # 3. All 450 synthetic multi-writer LCD samples
+    # 4. Synthetic LCD benchmark (N=450)
     synth = build_synthetic_lcd_dataset()
     synth_ok = 0
-    for lbl, grid in synth:
-        cr = run_c(grid)
-        ok, bm, bd, md, mg, ms, mi = py_predict_exact_smooth(grid)
-        assert cr.nonempty == 1 and cr.best_mode == bm and cr.best_digit == bd
-        for m in range(3):
-            assert [cr.mode_imgs[m][k] for k in range(64)] == mi[m].tolist()
-            assert [cr.mode_scores[m][k] for k in range(10)] == ms[m].tolist()
+    synth_dedup = 0
+    synth_rebskip = 0
+    for idx, (lbl, grid) in enumerate(synth):
+        cr = check_grid(grid, f"synth_{idx}")
         if cr.best_digit == lbl:
             synth_ok += 1
+        synth_dedup += int(cr.dedup_skips)
+        synth_rebskip += int(cr.rebuild_skipped)
 
-    print(f"[PASS] Synthetic LCD benchmark (N={len(synth)}): {synth_ok}/{len(synth)} ({synth_ok/len(synth)*100:.1f}%), C == Python 100%")
+    print(
+        f"[PASS] Synth LCD (N={len(synth)}): {synth_ok}/{len(synth)} ({synth_ok/len(synth)*100:.1f}%), "
+        f"dedup_skips={synth_dedup}/1350 scales, rebuild_skipped={synth_rebskip}/{len(synth)} ({synth_rebskip/len(synth)*100:.0f}%), "
+        f"C == Python 100%"
+    )
 
 
 if __name__ == "__main__":

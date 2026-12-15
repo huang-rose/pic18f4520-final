@@ -262,7 +262,7 @@ def main() -> None:
 
     # Sample Cards: 4 Rescued + 6 Residual Errors
     rescued_specs = [
-        (7, "Thin '1' faint (sum 30→121)"),
+        (7, "Thin '1' faint (sum 30→80)"),
         (13, "Small 15×17 '2' (cell*8 bug)"),
         (37, "Hooked '7' rescued by m=1/8"),
         (41, "Small 15×21 '8' (cell*8 bug)"),
