@@ -6,13 +6,16 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from collections import Counter
 
-DIVISORS = (8, 16, 0)
+DIVISORS_V1 = (8, 16, 0)
+MARGIN_NUM32_V2_SETS = ((2, 3, 4), (4, 3, 2))
 
 
-def parse_frame(lines):
-    """Validate a complete frame; do not save incomplete/corrupt samples."""
+def parse_frame(lines, schema_version=1):
+    """Validate a complete frame (schema v1 or v2); do not save incomplete/corrupt samples."""
     if len(lines) != 11:
         raise ValueError('wrong number of frame lines')
+    if schema_version not in (1, 2):
+        raise ValueError(f'unsupported schema version: {schema_version}')
     def fields(index, name, n):
         parts = lines[index].split()
         if len(parts) != n + 1 or parts[0] != name:
@@ -22,27 +25,46 @@ def parse_frame(lines):
     if len(bitmap) != 512 or not any(bitmap):
         raise ValueError('invalid/empty bitmap')
     modes = []
-    for i, expected in enumerate(DIVISORS):
-        divisor, digit, gap = map(int, fields(1 + 3*i, 'MODE', 3))
+    seen_params = []
+    for i in range(3):
+        param, digit, gap = map(int, fields(1 + 3*i, 'MODE', 3))
         img = list(bytes.fromhex(fields(2 + 3*i, 'IMAGE', 1)[0]))
         scores = list(map(int, fields(3 + 3*i, 'SCORES', 10)))
-        if divisor != expected or not 0 <= digit <= 9 or len(img) != 64 or max(img) > 16:
+        if not 0 <= digit <= 9 or len(img) != 64 or max(img) > 16:
             raise ValueError('invalid mode/image')
         best = max(range(10), key=lambda j: scores[j])
         second = max(scores[j] for j in range(10) if j != digit)
         if digit != best or gap != scores[digit] - second:
             raise ValueError('inconsistent scores/gap')
-        modes.append(dict(divisor=divisor, image=img, scores=scores, gap=gap, prediction=digit))
+        seen_params.append(param)
+        key = 'divisor' if schema_version == 1 else 'margin_num32'
+        modes.append({key: param, 'image': img, 'scores': scores, 'gap': gap, 'prediction': digit})
+    if schema_version == 1 and tuple(seen_params) != DIVISORS_V1:
+        raise ValueError('invalid mode divisors')
+    if schema_version == 2 and tuple(seen_params) not in MARGIN_NUM32_V2_SETS:
+        raise ValueError('invalid mode margin_num32')
     selected, prediction = map(int, fields(10, 'RESULT', 2))
     best_mode = max(range(3), key=lambda j: modes[j]['gap'])
-    if selected != best_mode or prediction != modes[best_mode]['prediction']:
+    if selected != best_mode:
+        raise ValueError('inconsistent selected mode')
+    if schema_version == 1:
+        expected_pred = modes[best_mode]['prediction']
+    else:
+        fused = [0] * 10
+        for m in modes:
+            w = min(255, max(1, m['gap'] >> 6))
+            for c in range(10):
+                fused[c] += m['scores'][c] * w
+        expected_pred = max(range(10), key=lambda c: fused[c])
+    if prediction != expected_pred:
         raise ValueError('inconsistent final prediction')
-    return dict(schema_version=1, bitmap_hex=bitmap.hex(), modes=modes,
+    return dict(schema_version=schema_version, bitmap_hex=bitmap.hex(), modes=modes,
                 selected_mode=selected, prediction=prediction)
 
 
 def read_frame(port):
     lines = None
+    schema_version = 1
     pending = bytearray()
     while True:
         chunk = port.read_until(b'\n', size=2048)
@@ -57,11 +79,12 @@ def read_frame(port):
             continue
         line = pending.decode('ascii', errors='replace').strip()
         pending.clear()
-        if line == 'DATASET_BEGIN 1':
+        if line in ('DATASET_BEGIN 1', 'DATASET_BEGIN 2'):
+            schema_version = int(line.split()[1])
             lines = []
         elif line == 'DATASET_END':
             if lines is not None:
-                return parse_frame(lines)
+                return parse_frame(lines, schema_version=schema_version)
         elif lines is not None:
             lines.append(line)
             if len(lines) > 11:

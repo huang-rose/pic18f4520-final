@@ -8,7 +8,7 @@
 
 | 資料夾 | 專題內容 | 硬體 / 架構特色 | 說明文件 |
 |---|---|---|---|
-| **[`digit_lcd/`](digit_lcd/)** | **手寫數字辨識（實體 LCD `8×8`）＋ 手寫算式計算機（`16×16` 2L CNN ＋ 硬體模擬面板）** | 含 `huang-rose/LCD-Integration`（`8×8` 單數字 MLP）與整合後的 **`16×16` 2-bit 2-Layer LeNet-Tiny CNN** 手寫四則算式計算機（`256×141` 畫布分字、`220→18` 類、`calc_main.c`＋PC 硬體全擬真 GUI `calc_uart.py`，支援 `--sim` 與實機 UART） | [digit_lcd/README.md](digit_lcd/README.md) |
+| **[`digit_lcd/`](digit_lcd/)** | **實體觸控 LCD 手寫數字辨識（`16×16` 2L CNN 整合版）＋ 算式模擬計算機** | 基於組員 `exact-resample-smooth-score-fusion`（RB1/RB2 中斷、Timer2 計時、ILI9341+XPT2046+七段顯示器），將 **`16×16` 2-bit 2-Layer LeNet-Tiny INT8 CNN**（`16×` 無除法重採樣 + 4-row 串流緩衝）直接整合進 `main.c`（實機 50 筆資料由 70% → 88% → **100.0% 50/50**，XC8 Flash 56.8% / RAM 68.0%），並附算式版與 `--sim` 硬體模擬 GUI | [digit_lcd/README.md](digit_lcd/README.md) |
 | **[`face_recognition/`](face_recognition/)** | **即時開集人臉身分辨識（v22 Dual-512d + ResMLP）** | 5-Line 環狀串流雙分支 (`5×5 d=2` 空洞邊緣 + 0 乘法 `3×3 Bit-LBP`) → 兩層 INT8 `ResMLP (512→24→24)` + 雙 EEPROM（20 格）+ OLED + UART `CMD_SCORES` + Bit-Exact 本機模擬 (`--sim`) | [face_recognition/README.md](face_recognition/README.md) |
 
 ---
@@ -16,6 +16,11 @@
 ## 快速切換與啟動
 
 ### 1. 手寫數字與算式辨識（`digit_lcd/`）
+* **實體 LCD 單數字整合版（`16×16` 2L CNN → `digit_lcd_cnn.production.hex`）**：
+  ```bash
+  cd digit_lcd
+  python3 tests/test_digit_lcd_cnn.py     # 驗證實機 N=50 手寫資料 C 實測 50/50 (100.0%)
+  ```
 * **手寫算式計算機（黑底 TFT＋OLED＋七段顯示器＋紅黑按鈕模擬）**：
   ```bash
   cd digit_lcd
@@ -23,7 +28,6 @@
   python3 pc_client/calc_uart.py --sim   # 免接 PIC18 本機全硬體模擬
   python3 tests/test_calc_protocol.py    # 6 組算式 + 增量快取 + OLED 渲染驗證（需 opencv-python）
   ```
-* **實體 LCD 單數字整合版**：請參閱 [digit_lcd/README.md](digit_lcd/README.md)（MPLAB X 編譯 `digit_lcd/firmware/main.c`）。
 
 ### 2. 人臉身分辨識（v22）
 ```bash

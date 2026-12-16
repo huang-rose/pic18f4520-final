@@ -1,65 +1,78 @@
 # PIC18F4520 TinyML Handwritten Digit & Math Expression Recognition
 
-本目錄包含兩套手寫辨識版本：
-1. **實體 LCD 單數字辨識（`firmware/main.c`）**：整合 ILI9341 TFT LCD、XPT2046 Touch、七段顯示器與實體按鈕，單晶片完成 0–9 辨識（來自 `huang-rose/LCD-Integration`；舊版 `8×8` 單數字 `64→16→10` INT8 MLP）。
+本目錄整合了團隊的**實體單數字（0–9）觸控 LCD 硬體系統**與**`16×16` 兩層 LeNet-Tiny INT8 CNN**（並保留算式擴充版），實機上共包含兩套可切換／各自獨立燒錄的韌體：
+1. **實體 LCD 單數字辨識整合版（`firmware/main.c`，預編譯 `firmware/digit_lcd_cnn.production.hex`）**：
+   * 基於組員最新 `exact-resample-smooth-score-fusion`（RB1/RB2 中斷、Timer2 計時、ILI9341 TFT + XPT2046 Touch + 共陽極七段顯示器），**透過 `#define USE_CNN_16X16 1` 直接將 `16×16` 2-Layer LeNet-Tiny INT8 CNN（`calc_model.h`）整合進實體單數字觸控 LCD 主程式**（若將 `USE_CNN_16X16` 設為 `0` 即切回組員 `8×8` 多尺度分數融合 MLP）。
+   * 關鍵工程整合：`Img_Resample16x16_2bit()` 採 `16×` 子像素無除法面積積分＋`6×` 細筆畫增益、180° 實機方向旋轉、以及 4-row 環狀串流 Pool1 緩衝區（`cnn_run.c`，較全緩衝節省 208 B RAM，成功通過 XC8 `bssBIGRAM` 限制）。
+   * 實測成效（組員實機擷取資料集 `dataset/handwritten_data.jsonl`, `N=50`）：由原始 `LCD-Integration` 的 **70.0%（35/50）** → `exact` 分支 `8×8` MLP 的 **88.0%（44/50）** → **整合版 `16×16` 2L CNN 達到 100.0%（50/50，`min_gap=754`）**，且 XC8 `-O2` 僅佔 Flash `18,622 / 32,768 B (56.8%)`、RAM `1,044 / 1,536 B (68.0%)`。
 2. **手寫算式計算機 ＋ PC 硬體全擬真虛擬觸控板（`firmware/calc_main.c` + `pc_client/calc_uart.py`）**：
    * 完整模擬整組實體硬體介面與操作邏輯：**純黑底白筆跡 `ILI9341` TFT + `XPT2046` 電阻觸控（3 點中值去抖＋抬筆 320 ms 自動送出）**、**100% 移植 `calc_main.c` 字型與 2× 放大器之 `1.3" I2C OLED (128×64)` 點陣顯示**、**共陽極七段顯示器（`RD4..7 / RB3..5`）**，以及**紅色 `PREDICT (RB2)`／黑色 `CLEAR (RB1)` 實體微動按鈕**（取消勾選「抬筆即時辨識」即 100% 等效板端按鍵流程）。
    * 支援**連接實機 PIC18（UART 115200 bps）**或**純本機 C 模擬（免接硬體）**。
-   * **升級模型架構（非舊版 `8×8`）**：將觸控座標空間擴為 `256×141` 多字元連寫區，PIC18 端執行多筆畫分字、轉為 **`16×16`（4×4 倍解析度）2-bit 抗鋸齒輸入**，跑兩層 **LeNet-Tiny INT8 CNN（`16×16 → Conv1 3×3 (1→8) + MaxPool 7×7×8 → Conv2 3×3 (8→24) + MaxPool 3×3×24=216`＋4 個拓樸特徵 = `220→18` 符號）**、逐字增量快取（Incremental Cache，新增筆畫只重算變動字元）與遞迴下降數學解析器（XC8 `-O2`：Flash `18,308 / 32,768 B = 55.9%`、RAM `1,504 / 1,536 B = 97.9%`）。
+   * 擴充 `256×141` 多字元連寫畫布、逐字增量快取（Incremental Cache，新增筆畫只重算變動字元）與非遞迴 Shunting-Yard 數學解析器（`0–9 + - * / ( ) . =` 18 類；XC8 `-O2`：Flash `18,308 / 32,768 B = 55.9%`、RAM `1,504 / 1,536 B = 97.9%`）。
 
-| 比較項目 | 舊版單數字（`firmware/main.c` / `master`） | 新版手寫算式（`firmware/calc_main.c`） |
-|---|---|---|
-| 輸入範圍與解析度 | 單字正方形 → **`8×8`（64 像素）** | 多字連續算式（`256×141` 座標空間，最多 20 筆 / 16 字）→ 每字 **`16×16` 2-bit 抗鋸齒（256 像素，4× 解析度）** |
-| 模型深度與架構 | 單層隱藏層全連接 MLP（`64 → 16 → 10`） | **2-Layer LeNet-Tiny INT8 CNN**（`Conv1 3×3 1→8` → `7×7×8` → `Conv2 3×3 8→24` → `3×3×24=216` ＋ 4 拓樸特徵 = `220 → 18`） |
-| 支援類別與任務 | 僅 `0–9` 單數字（10 類） | `0–9 + - * / ( ) . =`（18 類）＋ 多位數／小數／括號／負號／DIV0 計算機解析 |
-| 即時最佳化與顯示 | 單次按鈕預測 | 逐字增量快取 + 非零格 bitmask 跳過空區 + 1.3" OLED + 七段顯示器 |
+### 實體單數字觸控 LCD 三版本實測比較（Real PIC `N=50`）
 
-### Quickstart：手寫算式計算機（虛擬觸控板 ＋ 硬體面板模擬 / 實機 UART）
+| 比較版本（皆為單數字 `0–9` 實體 LCD） | `LCD-Integration` (`ff1edf1`) | `exact-resample-smooth-score-fusion` (`2ef33dd`) | **整合版 `16×16` CNN（本分支 `USE_CNN_16X16=1`）** |
+|---|---|---|---|
+| 輸入擷取與前處理 | 整數 `cell*8` 裁切 → `8×8` | `8×` 子像素面積積分 + 5-tap 增益 + 3 尺度 gap 加權融合 → `8×8` | **`16×` 子像素無除法面積積分 (`6×` 增益) → `16×16` 2-bit** |
+| PIC18 推論模型 | `8×8` INT8 MLP（`64→16→10`） | 同上凍結 `8×8` INT8 MLP（稀疏 `MULWF` 加速） | **2-Layer LeNet-Tiny INT8 CNN**（`Conv1 1→8` + `Conv2 8→24` + 4 拓樸 = `220→10`） |
+| **實機手寫資料準確率（`N=50`）** | `35/50`（**70.0%**） | `44/50`（**88.0%**） | **`50/50`（100.0%，`errs=[]`）** |
+| **XC8 v3.10 `-O2` Flash** | `11,318 / 32,768 B`（`34.5%`） | `13,284 / 32,768 B`（`40.5%`） | `18,622 / 32,768 B`（`56.8%`） |
+| **XC8 v3.10 `-O2` RAM** | `808 / 1,536 B`（`52.6%`） | `988 / 1,536 B`（`64.3%`） | `1,044 / 1,536 B`（`68.0%`） |
+| 預編譯燒錄檔 | — | — | [`firmware/digit_lcd_cnn.production.hex`](firmware/digit_lcd_cnn.production.hex) |
+
+### Quickstart：實體單數字 CNN 驗證 & 算式虛擬觸控板
 ```bash
 cd digit_lcd
-pip install -r pc_client/requirements.txt
 
-# 1. 免接 PIC18 硬體：啟動完整硬體模擬面板（TFT 畫布 + OLED + 七段顯示器 + 紅黑實體按鈕）
+# 1. 驗證實體 LCD 16x16 CNN C 核心於實機 50 筆資料（不需額外套件，應輸出 50/50 = 100.0%）
+python3 tests/test_digit_lcd_cnn.py
+
+# 2. 免接 PIC18 硬體：啟動完整硬體模擬面板（TFT 畫布 + OLED + 七段顯示器 + 紅黑實體按鈕）
+pip install -r pc_client/requirements.txt
 python3 pc_client/calc_uart.py --sim
 
-# 2. 沒有實體 LCD／觸控板時：用 PC 虛擬觸控板透過 UART 控制實機 PIC18（先燒錄 firmware/calc.production.hex）
+# 3. 沒有實體 LCD／觸控板時：用 PC 虛擬觸控板透過 UART 控制實機 PIC18（先燒錄 firmware/calc.production.hex）
 python3 pc_client/calc_uart.py --port /dev/cu.usbserial-1130
 
-# 3. 自動化端對端驗證（需另裝 opencv-python；驗證 6 組算式 + 增量快取 + OLED 點陣渲染）
+# 4. 算式計算機自動化端對端驗證（需另裝 opencv-python；驗證 6 組算式 + 增量快取 + OLED 點陣渲染）
 pip install opencv-python
 python3 tests/test_calc_protocol.py
 ```
 
 ---
 
-## 目錄結構（含原始 LCD Integration 與新增計算機模組）
+## 目錄結構（含實體 LCD 16×16 CNN 整合版與計算機模組）
 
 ```text
 digit_lcd/
 ├── firmware/
-│   ├── main.c              # 實體 LCD+Touch 單數字辨識主程式
-│   ├── ink_map.c / .h      # Bitmap 筆跡記錄
-│   ├── img_prep.c / .h     # 影像前處理
-│   ├── mlp_run.c / .h      # 單數字 INT8 MLP 推論
-│   ├── weights.h           # 單數字 INT8 權重
-│   ├── calc_main.c         # [整合] 手寫算式計算機韌體 (2L CNN + 增量快取 + 四則運算解析 + OLED)
-│   ├── calc_model.h        # [整合] 18 符號 (0-9 + - * / ( ) . =) 2L CNN INT8 權重
-│   └── calc.production.hex # [整合] XC8 -O2 預編譯燒錄檔
+│   ├── main.c                      # [整合] 實體 LCD+Touch 單數字主程式（預設 USE_CNN_16X16=1，設 0 退回 8x8 MLP）
+│   ├── ink_map.c / .h              # Bitmap 筆跡記錄 (64x64 1-bit + Ink_Raw())
+│   ├── img_prep.c / .h             # [整合] 含組員 exact 8x8 重採樣與新增 Img_Resample16x16_2bit()
+│   ├── cnn_run.c / .h              # [整合] 4-row 串流環狀緩衝 2-Layer LeNet-Tiny INT8 CNN 推論
+│   ├── calc_model.h                # [整合] 2L LeNet-Tiny CNN INT8 權重（共用於單數字與算式）
+│   ├── digit_lcd_cnn.production.hex# [整合] 實體觸控 LCD + 16x16 CNN XC8 -O2 預編譯燒錄檔
+│   ├── mlp_run.c / .h              # 組員 exact 分支稀疏硬體乘法 8x8 MLP 推論（USE_CNN_16X16=0 使用）
+│   ├── weights.h                   # 組員 8x8 MLP INT8 權重
+│   ├── calc_main.c                 # 手寫算式計算機 UART 版韌體（2L CNN + 增量快取 + 四則運算 + OLED）
+│   └── calc.production.hex         # 算式計算機 XC8 -O2 預編譯燒錄檔
 ├── pc_client/
-│   ├── calc_uart.py        # [整合] ILI9341+XPT2046 虛擬觸控板 + OLED + 七段顯示器 + 紅黑按鈕 GUI（支援 --sim 與 UART）
-│   ├── pc_demo.py          # 原始 Python Tkinter 單數字 UART 介面
+│   ├── calc_uart.py                # ILI9341+XPT2046 虛擬觸控板 + OLED + 七段 + 紅黑按鈕 GUI（支援 --sim 與 UART）
+│   ├── pc_demo.py                  # 原始 Python Tkinter 單數字 UART 介面
 │   └── requirements.txt
 ├── training/
-│   ├── train_calc_model.py # [整合] 2L LeNet-Tiny CNN 訓練與 calc_model.h 匯出
-│   └── train_export.py     # 原始單數字模型訓練與 INT8 量化
+│   ├── train_calc_model.py         # 2L LeNet-Tiny CNN 訓練與 calc_model.h 匯出
+│   └── train_export.py             # 原始 8x8 MLP 訓練與 INT8 量化
 ├── tests/
-│   └── test_calc_protocol.py # [整合] 6 組算式 + 增量快取 + OLED 點陣渲染自動化測試
+│   ├── test_digit_lcd_cnn.py       # [整合] 實體 LCD 16x16 CNN C 實測驗證（Real PIC N=50 -> 50/50 = 100.0%）
+│   └── test_calc_protocol.py       # 6 組算式 + 增量快取 + OLED 點陣渲染自動化測試
 ├── data_collection/
-│   ├── data_collect.py     # UART 手寫資料蒐集工具
+│   ├── data_collect.py             # UART 手寫資料蒐集工具（含 schema v2 支援）
 │   └── requirements.txt
 ├── dataset/
-│   └── handwritten_data.jsonl # 50 筆實際 LCD 手寫資料
-├── image.png               # 原始 UART Demo 接線圖
+│   └── handwritten_data.jsonl      # 50 筆實際 PIC 觸控 LCD 手寫資料
+├── image.png                       # 原始 UART Demo 接線圖
 ├── .gitignore
 └── README.md
 ```

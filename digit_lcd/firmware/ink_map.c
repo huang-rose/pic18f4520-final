@@ -15,6 +15,11 @@ uint8_t Ink_Get(uint8_t x, uint8_t y)
     return (ink[(uint16_t)y * 8u + (x >> 3)] >> (x & 7u)) & 1u;
 }
 
+const uint8_t *Ink_Raw(void)
+{
+    return ink;
+}
+
 // LCD 240x320 -> virtual 320x320 -> 64x64
 // Horizontal padding = 40 LCD pixels on each side.
 void Ink_Rect(int16_t x0, int16_t y0, int16_t x1, int16_t y1)
