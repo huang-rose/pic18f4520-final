@@ -21,7 +21,26 @@
 | **XC8 v3.10 `-O2` RAM** | `808 / 1,536 B`（`52.6%`） | `988 / 1,536 B`（`64.3%`） | `1,044 / 1,536 B`（`68.0%`） |
 | 預編譯燒錄檔 | — | — | [`firmware/digit_lcd_cnn.production.hex`](firmware/digit_lcd_cnn.production.hex) |
 
-### Quickstart：實體單數字 CNN 驗證 & 算式虛擬觸控板
+### Quickstart：實體觸控 LCD 組員快速燒錄指引
+
+#### 方式 A：最快 — 免編譯直接燒錄 `.hex`（100% 相容原本 `LCD-Integration` / `exact` 接線）
+1. **硬體接線免改**：沿用原本 PIC18F4520 + 2.4" ILI9341 LCD + XPT2046 Touch + 七段顯示器 + 紅黑按鈕接線（詳見下方「硬體接線」）。
+2. **開啟 MPLAB X IPE**（或 MPLAB X IDE → `Import Hex`）：
+   - `Device`: **`PIC18F4520`**
+   - `Tool`: **`PICkit 4`**（確認已連接 `MCLR / VDD / VSS / PGD / PGC`）
+   - `Hex File`: 選擇 **[`firmware/digit_lcd_cnn.production.hex`](firmware/digit_lcd_cnn.production.hex)**
+3. 按 **`Program`** 燒錄完成即可上機測試：
+   - 觸控 LCD 手寫數字 → 按 **紅色按鈕（RB2 / Predict）** → 七段顯示器立即顯示 `0–9` 結果（UART `9600 bps` 同步輸出 16×16 ASCII 預覽、預測數字與耗時 `ms`）。
+   - 按 **黑色按鈕（RB1 / Clear）** → 清除 LCD、Bitmap 與七段顯示器。
+
+#### 方式 B：MPLAB X IDE 自行編譯（或一鍵切回 `8×8` MLP）
+1. 建立 XC8（C99，建議最佳化 **`-O2`**）專案，加入以下檔案（⚠️ **不要將 `calc_main.c` 一起加入同一個專案**，兩者皆含 `main()`）：
+   - 必要檔案：`firmware/main.c`、`firmware/ink_map.c` / `.h`、`firmware/img_prep.c` / `.h`、`firmware/cnn_run.c` / `.h`、`firmware/calc_model.h`
+2. 切換模型只需修改 `firmware/main.c` 第 7 行：
+   - `#define USE_CNN_16X16 1`（預設）：啟用 **`16×16` 2-Layer LeNet-Tiny INT8 CNN**（實機 `N=50` **100.0%**）。
+   - `#define USE_CNN_16X16 0`：退回組員 `exact` 分支 `8×8` 多尺度分數融合 MLP（需改將 `firmware/mlp_run.c` / `.h`、`firmware/weights.h` 加入專案）。
+
+#### 方式 C：無硬體本機驗證 & 算式虛擬觸控板
 ```bash
 cd digit_lcd
 

@@ -16,16 +16,13 @@
 ## 快速切換與啟動
 
 ### 1. 手寫數字與算式辨識（`digit_lcd/`）
-* **實體 LCD 單數字整合版（`16×16` 2L CNN → `digit_lcd_cnn.production.hex`）**：
+* **有實體觸控 LCD 板組員（直接燒錄）**：開啟 MPLAB X IPE（Device `PIC18F4520` / Tool `PICkit 4`）直接燒錄 [`digit_lcd/firmware/digit_lcd_cnn.production.hex`](digit_lcd/firmware/digit_lcd_cnn.production.hex)，100% 相容原本 `LCD-Integration` / `exact` 接線，免改腳位（詳見 [digit_lcd/README.md](digit_lcd/README.md)）。
+* **本機測試與模擬（免接硬體）**：
   ```bash
   cd digit_lcd
   python3 tests/test_digit_lcd_cnn.py     # 驗證實機 N=50 手寫資料 C 實測 50/50 (100.0%)
-  ```
-* **手寫算式計算機（黑底 TFT＋OLED＋七段顯示器＋紅黑按鈕模擬）**：
-  ```bash
-  cd digit_lcd
   pip install -r pc_client/requirements.txt
-  python3 pc_client/calc_uart.py --sim   # 免接 PIC18 本機全硬體模擬
+  python3 pc_client/calc_uart.py --sim   # 啟動算式計算機全硬體模擬（黑底 TFT+OLED+七段+紅黑按鈕）
   python3 tests/test_calc_protocol.py    # 6 組算式 + 增量快取 + OLED 渲染驗證（需 opencv-python）
   ```
 
