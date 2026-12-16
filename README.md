@@ -20,10 +20,12 @@
 * **本機測試與模擬（免接硬體）**：
   ```bash
   cd digit_lcd
-  python3 tests/test_digit_lcd_cnn.py     # 驗證實機 N=50 手寫資料 C 實測 50/50 (100.0%)
   pip install -r pc_client/requirements.txt
-  python3 pc_client/calc_uart.py --sim   # 啟動算式計算機全硬體模擬（黑底 TFT+OLED+七段+紅黑按鈕）
-  python3 tests/test_calc_protocol.py    # 6 組算式 + 增量快取 + OLED 渲染驗證（需 opencv-python）
+  python3 pc_client/digit_lcd_sim.py         # 實體單數字觸控 LCD 本機模擬器（ILI9341+七段+RB1/RB2+16x16 CNN）
+  python3 pc_client/digit_lcd_sim.py --self-test
+  python3 tests/test_digit_lcd_cnn.py         # 驗證實機 N=50 手寫資料 C 實測 50/50 (100.0%)
+  python3 pc_client/calc_uart.py --sim       # 啟動算式計算機全硬體模擬（黑底 TFT+OLED+七段+紅黑按鈕）
+  python3 tests/test_calc_protocol.py        # 6 組算式 + 增量快取 + OLED 渲染驗證（需 opencv-python）
   ```
   完整消融實驗、敏感度與 `sklearn` 對照數據請參閱 [digit_lcd/ABLATION_AND_BENCHMARKS.md](digit_lcd/ABLATION_AND_BENCHMARKS.md)。
 

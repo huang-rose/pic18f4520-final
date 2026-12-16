@@ -45,11 +45,15 @@
 ```bash
 cd digit_lcd
 
-# 1. 驗證實體 LCD 16x16 CNN C 核心於實機 50 筆資料（不需額外套件，應輸出 50/50 = 100.0%）
+# 1. 免接實體硬體：啟動「實體單數字觸控 LCD 本機模擬器」（2.4" ILI9341 畫布 + 七段 + RB1/RB2 + 16x16 CNN vs 8x8 MLP）
+pip install -r pc_client/requirements.txt
+python3 pc_client/digit_lcd_sim.py
+
+# 2. 無介面驗證本機模擬器 & 實體 LCD 16x16 CNN C 核心（應輸出 CNN=50/50, MLP=44/50）
+python3 pc_client/digit_lcd_sim.py --self-test
 python3 tests/test_digit_lcd_cnn.py
 
-# 2. 免接 PIC18 硬體：啟動完整硬體模擬面板（TFT 畫布 + OLED + 七段顯示器 + 紅黑實體按鈕）
-pip install -r pc_client/requirements.txt
+# 3. 免接 PIC18 硬體：啟動算式計算機完整硬體模擬面板（TFT 畫布 + OLED + 七段顯示器 + 紅黑實體按鈕）
 python3 pc_client/calc_uart.py --sim
 
 # 3. 沒有實體 LCD／觸控板時：用 PC 虛擬觸控板透過 UART 控制實機 PIC18（先燒錄 firmware/calc.production.hex）
@@ -82,6 +86,7 @@ digit_lcd/
 │   ├── calc_model.h                # 算式計算機 18 符號 (0-9 + - * / ( ) . =) 2L CNN INT8 權重
 │   └── calc.production.hex         # 算式計算機 XC8 -O2 預編譯燒錄檔
 ├── pc_client/
+│   ├── digit_lcd_sim.py            # [整合] 實體單數字觸控 LCD 本機模擬器（ILI9341+七段+RB1/RB2，直跑真實 C 韌體）
 │   ├── calc_uart.py                # ILI9341+XPT2046 虛擬觸控板 + OLED + 七段 + 紅黑按鈕 GUI（支援 --sim 與 UART）
 │   ├── pc_demo.py                  # 原始 Python Tkinter 單數字 UART 介面
 │   └── requirements.txt
