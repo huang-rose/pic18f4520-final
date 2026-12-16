@@ -58,6 +58,9 @@ python3 pc_client/calc_uart.py --port /dev/cu.usbserial-1130
 # 4. 算式計算機自動化端對端驗證（需另裝 opencv-python；驗證 6 組算式 + 增量快取 + OLED 點陣渲染）
 pip install opencv-python
 python3 tests/test_calc_protocol.py
+
+# 5. 重現無資料洩漏消融實驗（詳細數據見 ABLATION_AND_BENCHMARKS.md）
+MNIST_PATH=/path/to/mnist.npz python3 tests/ablation_digit_lcd.py --prod-only
 ```
 
 ---
@@ -88,6 +91,7 @@ digit_lcd/
 │   └── train_export.py             # 原始 8x8 MLP 訓練與 INT8 量化
 ├── tests/
 │   ├── test_digit_lcd_cnn.py       # [整合] 實體 LCD 16x16 CNN C 實測驗證（Real PIC N=50 -> 50/50 = 100.0%）
+│   ├── ablation_digit_lcd.py       # [整合] 無資料洩漏消融實驗（MNIST 50k/10k/10k + 實機 OOD + 位移/旋轉敏感度）
 │   └── test_calc_protocol.py       # 6 組算式 + 增量快取 + OLED 點陣渲染自動化測試
 ├── data_collection/
 │   ├── data_collect.py             # UART 手寫資料蒐集工具（含 schema v2 支援）
@@ -95,6 +99,7 @@ digit_lcd/
 ├── dataset/
 │   └── handwritten_data.jsonl      # 50 筆實際 PIC 觸控 LCD 手寫資料
 ├── image.png                       # 原始 UART Demo 接線圖
+├── ABLATION_AND_BENCHMARKS.md      # [整合] 消融實驗、sklearn 原場/跨場對照與幾何敏感度完整報告
 ├── .gitignore
 └── README.md
 ```
