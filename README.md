@@ -8,7 +8,7 @@
 
 | 資料夾 | 專題內容 | 硬體 / 架構特色 | 說明文件 |
 |---|---|---|---|
-| **[`digit_lcd/`](digit_lcd/)** | **實體觸控 LCD 手寫數字辨識（`16×16` 2L CNN 整合版）＋ 算式模擬計算機** | 基於組員 `exact-resample-smooth-score-fusion`（RB1/RB2 中斷、Timer2 計時、ILI9341+XPT2046+七段顯示器），將 **`16×16` 2-bit 2-Layer LeNet-Tiny INT8 CNN**（`16×` 無除法重採樣 + 4-row 串流緩衝）直接整合進 `main.c`（實機 50 筆資料由 70% → 88% → **100.0% 50/50**，XC8 Flash 56.8% / RAM 68.0%），並附算式版與 `--sim` 硬體模擬 GUI | [digit_lcd/README.md](digit_lcd/README.md) |
+| **[`digit_lcd/`](digit_lcd/)** | **實體觸控 LCD 手寫數字辨識（純 10 類 `16×16` 2L CNN 整合版）＋ 算式模擬計算機** | 基於組員 `exact-resample-smooth-score-fusion`（RB1/RB2 中斷、Timer2 計時、ILI9341+XPT2046+七段顯示器），將**純 10 類（`0–9`）`16×16` 2-bit 2-Layer LeNet-Tiny INT8 CNN**（`digit_model.h`，`16×` 無除法重採樣 + 4-row 串流緩衝）直接整合進 `main.c`（MNIST `98.51%`、實機 50 筆由 70% → 88% → **100.0% 50/50**，XC8 Flash **49.8%** / RAM **67.4%**），並保留算式版與 `--sim` 硬體模擬 GUI | [digit_lcd/README.md](digit_lcd/README.md) |
 | **[`face_recognition/`](face_recognition/)** | **即時開集人臉身分辨識（v22 Dual-512d + ResMLP）** | 5-Line 環狀串流雙分支 (`5×5 d=2` 空洞邊緣 + 0 乘法 `3×3 Bit-LBP`) → 兩層 INT8 `ResMLP (512→24→24)` + 雙 EEPROM（20 格）+ OLED + UART `CMD_SCORES` + Bit-Exact 本機模擬 (`--sim`) | [face_recognition/README.md](face_recognition/README.md) |
 
 ---

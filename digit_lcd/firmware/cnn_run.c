@@ -1,5 +1,5 @@
 #include "cnn_run.h"
-#include "calc_model.h"
+#include "digit_model.h"
 
 #ifdef __XC8
 typedef __int24 cnn_acc_t;
@@ -29,7 +29,7 @@ static void compute_pool1_row(const uint8_t bmp16[64], uint8_t py)
     {
         uint8_t pbase = (uint8_t)(((slot * 7u) + px) << 2);
         uint8_t any_nz = 0u;
-        for(ch = 0u; ch < CALC_C1_OUT; ch++)
+        for(ch = 0u; ch < DIGIT_C1_OUT; ch++)
         {
             uint8_t best = 0u;
             for(dy = 0u; dy < 2u; dy++)
@@ -38,7 +38,7 @@ static void compute_pool1_row(const uint8_t bmp16[64], uint8_t py)
                 for(dx = 0u; dx < 2u; dx++)
                 {
                     uint8_t ox = (uint8_t)((px << 1) + dx);
-                    int16_t acc = C1_B[ch];
+                    int16_t acc = D_C1_B[ch];
                     uint8_t wi = 0u;
                     for(ky = 0u; ky < 3u; ky++)
                     {
@@ -48,7 +48,7 @@ static void compute_pool1_row(const uint8_t bmp16[64], uint8_t py)
                             uint8_t pv = cnn_bmp_get(bmp16, (uint8_t)(ox + kx), vy);
                             if(pv != 0u)
                             {
-                                int16_t w = (int16_t)C1_W[wi][ch];
+                                int16_t w = (int16_t)D_C1_W[wi][ch];
                                 if(pv == 1u) acc += w;
                                 else if(pv == 2u) acc += (w << 1);
                                 else acc += w + (w << 1);
@@ -73,17 +73,16 @@ static void compute_pool1_row(const uint8_t bmp16[64], uint8_t py)
 
 uint8_t CNN_Scores(const uint8_t bmp16[64], const Img_BBox *bbox, int32_t scores[10])
 {
-    uint8_t py, px, ch2, dy, dx, c, k;
+    uint8_t py, px, ch2, dy, dx, c;
     uint8_t p1_computed = 0u;
     uint8_t fidx = 0u, best_c = 0u;
-    uint8_t bw, bh;
-    uint8_t topo[4];
     int32_t best_sc;
+    (void)bbox;
 
-    // Initialize output digit logits 0..9 directly (no duplicate stack array)
-    for(c = 0u; c < 10u; c++) scores[c] = (int32_t)FC_B[c];
+    // Initialize pure 10-class digit logits 0..9
+    for(c = 0u; c < DIGIT_OUT_DIM; c++) scores[c] = (int32_t)D_FC_B[c];
 
-    // Stage 1+2 fused: compute only needed Pool1 rows (up to py*2+2) -> Conv2 + MaxPool -> FC[0..9]
+    // Stage 1+2 fused: compute needed Pool1 rows -> Conv2 + MaxPool -> FC[216 -> 10]
     for(py = 0u; py < 3u; py++)
     {
         uint8_t need = (uint8_t)(((uint8_t)(py << 1)) + 3u);
@@ -96,9 +95,9 @@ uint8_t CNN_Scores(const uint8_t bmp16[64], const Img_BBox *bbox, int32_t scores
 
         for(px = 0u; px < 3u; px++)
         {
-            for(ch2 = 0u; ch2 < CALC_C2_OUT; ch2++, fidx++)
+            for(ch2 = 0u; ch2 < DIGIT_C2_OUT; ch2++, fidx++)
             {
-                const int8_t *w_ch = C2_W_T[ch2];
+                const int8_t *w_ch = D_C2_W_T[ch2];
                 uint8_t best = 0u;
                 for(dy = 0u; dy < 2u; dy++)
                 {
@@ -106,7 +105,7 @@ uint8_t CNN_Scores(const uint8_t bmp16[64], const Img_BBox *bbox, int32_t scores
                     for(dx = 0u; dx < 2u; dx++)
                     {
                         int8_t ox = (int8_t)((px << 1) + dx);
-                        cnn_acc_t acc = (cnn_acc_t)C2_B[ch2];
+                        cnn_acc_t acc = (cnn_acc_t)D_C2_B[ch2];
                         const int8_t *w = w_ch;
                         int8_t sky;
                         for(sky = 0; sky < 3; sky++)
@@ -144,37 +143,16 @@ uint8_t CNN_Scores(const uint8_t bmp16[64], const Img_BBox *bbox, int32_t scores
                 }
                 if(best != 0u)
                 {
-                    const int8_t *fw = FC_W[fidx];
-                    for(c = 0u; c < 10u; c++)
+                    const int8_t *fw = D_FC_W[fidx];
+                    for(c = 0u; c < DIGIT_OUT_DIM; c++)
                         scores[c] += (int16_t)best * (int16_t)fw[c];
                 }
             }
         }
     }
 
-    // Isolated single-digit LCD topological priors matching 16x16 MNIST normalization:
-    // n_strokes=1 -> 32, aspect ratio bw/bh*64, full vertical height -> 127, centered -> 63.
-    bw = (bbox != 0) ? (uint8_t)(bbox->xmax - bbox->xmin + 1u) : 1u;
-    bh = (bbox != 0) ? (uint8_t)(bbox->ymax - bbox->ymin + 1u) : 1u;
-    {
-        uint16_t t1 = ((uint16_t)bw * 64u) / (uint16_t)(bh ? bh : 1u);
-        topo[0] = 32u;
-        topo[1] = (t1 > 127u) ? 127u : (uint8_t)t1;
-        topo[2] = 127u;
-        topo[3] = 63u;
-    }
-    for(k = 0u; k < 4u; k++)
-    {
-        uint8_t tv = topo[k];
-        const int8_t *fw;
-        if(tv == 0u) continue;
-        fw = FC_W[216u + k];
-        for(c = 0u; c < 10u; c++)
-            scores[c] += (int16_t)tv * (int16_t)fw[c];
-    }
-
     best_sc = scores[0];
-    for(c = 1u; c < 10u; c++)
+    for(c = 1u; c < DIGIT_OUT_DIM; c++)
     {
         if(scores[c] > best_sc)
         {
