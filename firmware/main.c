@@ -26,7 +26,7 @@
 // 1 = Hardware SPI，0 = Software SPI
 #define USE_HARDWARE_SPI 0
 
-#define SPI_MODE 0x21 // 8 MHz / 16 = 500 kHz
+#define SPI_MODE 0x21  // 8 MHz / 16 = 500 kHz
 
 // UART Debug
 #define UART_DEBUG 0
@@ -38,7 +38,7 @@
 #define DATASET_AUTO_CLEAR 0
 
 // LCD 解析度
-#define LCD_WIDTH 240
+#define LCD_WIDTH  240
 #define LCD_HEIGHT 320
 
 // RGB565
@@ -46,21 +46,21 @@
 #define WHITE 0xFFFF
 
 // LCD 控制腳位
-#define LCD_CS LATDbits.LATD0
+#define LCD_CS  LATDbits.LATD0
 #define LCD_RST LATDbits.LATD1
-#define LCD_DC LATDbits.LATD2
+#define LCD_DC  LATDbits.LATD2
 
 // Touch 控制腳位
-#define TOUCH_CS LATDbits.LATD3
+#define TOUCH_CS  LATDbits.LATD3
 #define TOUCH_IRQ PORTBbits.RB0
 
 // SPI 腳位
-#define SPI_SCK LATCbits.LATC3
+#define SPI_SCK  LATCbits.LATC3
 #define SPI_MOSI LATCbits.LATC5
 #define SPI_MISO PORTCbits.RC4
 
 // 實體按鈕腳位（低電位觸發）
-#define BTN_CLEAR PORTBbits.RB1
+#define BTN_CLEAR   PORTBbits.RB1
 #define BTN_PREDICT PORTBbits.RB2
 
 // Touch ADC 校正範圍
@@ -93,6 +93,7 @@ int16_t dirty_x_max;
 int16_t dirty_y_min;
 int16_t dirty_y_max;
 
+
 // Timer2：1 ms 系統時基，與 INT1 / INT2 共用中斷向量
 #define BUTTON_DEBOUNCE_MS 20u
 #define BTN_IDLE 0u
@@ -102,7 +103,7 @@ int16_t dirty_y_max;
 #define EVENT_PREDICT 2u
 
 static volatile uint32_t system_ticks_ms = 0;
-static uint32_t last_clear_us = 0;
+static uint32_t predict_start_ms = 0;
 static volatile uint8_t button_events = 0;
 static volatile uint8_t clear_state = BTN_IDLE;
 static volatile uint8_t predict_state = BTN_IDLE;
@@ -128,12 +129,12 @@ void Timer2_Init(void)
 // 每 1 ms 取樣：連續 20 次低電位才接受按下
 static void Button_Tick(void)
 {
-    if (clear_state != BTN_IDLE)
+    if(clear_state != BTN_IDLE)
     {
-        if (BTN_CLEAR == 0)
+        if(BTN_CLEAR == 0)
         {
             clear_high_count = 0;
-            if (clear_state == BTN_PRESS && ++clear_count >= BUTTON_DEBOUNCE_MS)
+            if(clear_state == BTN_PRESS && ++clear_count >= BUTTON_DEBOUNCE_MS)
             {
                 button_events |= EVENT_CLEAR;
                 clear_state = BTN_RELEASE;
@@ -142,13 +143,13 @@ static void Button_Tick(void)
         else
         {
             clear_count = 0;
-            if (++clear_high_count >= BUTTON_DEBOUNCE_MS)
+            if(++clear_high_count >= BUTTON_DEBOUNCE_MS)
             {
                 clear_state = BTN_IDLE;
                 INTCON3bits.INT1IF = 0;
                 INTCON3bits.INT1IE = 1;
                 // 避免重新啟用中斷時漏掉剛發生的按下
-                if (BTN_CLEAR == 0)
+                if(BTN_CLEAR == 0)
                 {
                     INTCON3bits.INT1IE = 0;
                     clear_state = BTN_PRESS;
@@ -159,15 +160,15 @@ static void Button_Tick(void)
         }
     }
 
-    if (predict_state != BTN_IDLE)
+    if(predict_state != BTN_IDLE)
     {
-        if (BTN_PREDICT == 0)
+        if(BTN_PREDICT == 0)
         {
             predict_high_count = 0;
-            if (predict_state == BTN_PRESS && ++predict_count >= BUTTON_DEBOUNCE_MS)
+            if(predict_state == BTN_PRESS && ++predict_count >= BUTTON_DEBOUNCE_MS)
             {
                 // 運算或清除期間不排入重複辨識事件
-                if (!action_busy && clear_state == BTN_IDLE && !(button_events & EVENT_CLEAR))
+                if(!action_busy && clear_state == BTN_IDLE && !(button_events & EVENT_CLEAR))
                     button_events |= EVENT_PREDICT;
                 predict_state = BTN_RELEASE;
             }
@@ -175,12 +176,12 @@ static void Button_Tick(void)
         else
         {
             predict_count = 0;
-            if (++predict_high_count >= BUTTON_DEBOUNCE_MS)
+            if(++predict_high_count >= BUTTON_DEBOUNCE_MS)
             {
                 predict_state = BTN_IDLE;
                 INTCON3bits.INT2IF = 0;
                 INTCON3bits.INT2IE = 1;
-                if (BTN_PREDICT == 0)
+                if(BTN_PREDICT == 0)
                 {
                     INTCON3bits.INT2IE = 0;
                     predict_state = BTN_PRESS;
@@ -195,7 +196,7 @@ static void Button_Tick(void)
 void __interrupt() ISR(void)
 {
     // INT1：黑色按鈕，下降沿觸發
-    if (INTCON3bits.INT1IE && INTCON3bits.INT1IF)
+    if(INTCON3bits.INT1IE && INTCON3bits.INT1IF)
     {
         INTCON3bits.INT1IE = 0;
         INTCON3bits.INT1IF = 0;
@@ -205,7 +206,7 @@ void __interrupt() ISR(void)
     }
 
     // INT2：紅色按鈕，下降沿觸發
-    if (INTCON3bits.INT2IE && INTCON3bits.INT2IF)
+    if(INTCON3bits.INT2IE && INTCON3bits.INT2IF)
     {
         INTCON3bits.INT2IE = 0;
         INTCON3bits.INT2IF = 0;
@@ -215,7 +216,7 @@ void __interrupt() ISR(void)
         predict_high_count = 0;
     }
 
-    if (PIE1bits.TMR2IE && PIR1bits.TMR2IF)
+    if(PIE1bits.TMR2IE && PIR1bits.TMR2IF)
     {
         PIR1bits.TMR2IF = 0;
         system_ticks_ms++;
@@ -223,59 +224,30 @@ void __interrupt() ISR(void)
     }
 }
 
-// 高解析度時間戳記：結合 1 ms 時基與 TMR2 (8 us / tick @ 8 MHz Fosc, 1:16 Prescaler)
-typedef struct
-{
-    uint32_t ms;
-    uint8_t tmr;
-} Timer_Stamp;
-
-// 8-bit MCU 讀取 32-bit 計數值與 TMR2 時暫停中斷，確保 ms 與 TMR2 原子一致。
-static void Timer_StampNow(Timer_Stamp *st)
+// 8-bit MCU 讀取 32-bit 計數值時暫停中斷，避免讀到不一致的值。
+static uint32_t Timer_Now(void)
 {
     uint8_t gie = INTCONbits.GIE;
-    uint32_t ms;
-    uint8_t tmr;
-
+    uint32_t now;
     INTCONbits.GIE = 0;
-    ms = system_ticks_ms;
-    tmr = TMR2;
-    if (PIR1bits.TMR2IF)
-    {
-        tmr = TMR2;
-        ms++;
-    }
+    now = system_ticks_ms;
+    
+    if(PIR1bits.TMR2IF) now++;
     INTCONbits.GIE = gie;
-
-    st->ms = ms;
-    st->tmr = tmr;
+    return now;
 }
 
-static uint32_t Timer_ElapsedUs(const Timer_Stamp *start, const Timer_Stamp *end)
+static void Predict_Timer_Start(void)
 {
-    uint32_t dms = end->ms - start->ms;
-    int16_t dt = (int16_t)end->tmr - (int16_t)start->tmr;
-    if (dt < 0)
-    {
-        if (dms > 0UL)
-        {
-            dms--;
-            dt += 125;
-        }
-        else
-        {
-            dt = 0;
-        }
-    }
-    return dms * 1000UL + (uint32_t)((uint16_t)dt << 3);
+    predict_start_ms = Timer_Now();
 }
 
-static void Print_TimeMs(const char *label, uint32_t us)
+static uint32_t Predict_Timer_Stop(void)
 {
-    uint32_t ms_int = us / 1000UL;
-    uint16_t ms_frac = (uint16_t)(us % 1000UL);
-    printf("%s%lu.%03u ms\r\n", label, (unsigned long)ms_int, (unsigned int)ms_frac);
+    
+    return Timer_Now() - predict_start_ms;
 }
+
 
 // UART 初始化
 
@@ -288,16 +260,17 @@ void UART_Init(void)
     RCSTA = 0x90;
     BAUDCON = 0x00;
 
-    SPBRG = 51; // 8 MHz, BRGH=1, 9600 bps
+    SPBRG = 51;  // 8 MHz, BRGH=1, 9600 bps
 }
+
 
 void putch(char data)
 {
-    while (!PIR1bits.TXIF)
-        ;
+    while(!PIR1bits.TXIF);
 
     TXREG = data;
 }
+
 
 // 清除 PuTTY 畫面並顯示系統資訊
 static void Terminal_Clear(void)
@@ -317,6 +290,7 @@ static void Terminal_Banner(void)
     printf(" Black Button : Clear\r\n");
     printf("================================\r\n");
 }
+
 
 // SPI 初始化
 
@@ -344,13 +318,14 @@ void SPI_Init(void)
     // SPI Mode 0
     SSPSTAT = 0x40;
 
-    if (SSPSTATbits.BF)
+    if(SSPSTATbits.BF)
         (void)SSPBUF;
 
     SSPCON1 = SPI_MODE;
 
 #endif
 }
+
 
 // SPI 雙向傳輸
 
@@ -367,8 +342,7 @@ uint8_t SPI_Transfer(uint8_t data)
 
     SSPBUF = data;
 
-    while (!SSPSTATbits.BF)
-        ;
+    while(!SSPSTATbits.BF);
 
     received = SSPBUF;
 
@@ -381,7 +355,7 @@ uint8_t SPI_Transfer(uint8_t data)
     uint8_t i;
     uint8_t received = 0;
 
-    for (i = 0; i < 8; i++)
+    for(i = 0; i < 8; i++)
     {
         SPI_SCK = 0;
 
@@ -395,7 +369,7 @@ uint8_t SPI_Transfer(uint8_t data)
 
         received <<= 1;
 
-        if (SPI_MISO)
+        if(SPI_MISO)
             received |= 0x01;
 
         SPI_SCK = 0;
@@ -408,6 +382,7 @@ uint8_t SPI_Transfer(uint8_t data)
 #endif
 }
 
+
 // SPI 單向寫入
 
 void SPI_Write(uint8_t data)
@@ -417,7 +392,7 @@ void SPI_Write(uint8_t data)
 #else
     uint8_t i;
     // LCD 寫入不需要讀取 MISO
-    for (i = 0; i < 8; i++)
+    for(i = 0; i < 8; i++)
     {
         SPI_SCK = 0;
         SPI_MOSI = (data & 0x80) ? 1 : 0;
@@ -429,6 +404,7 @@ void SPI_Write(uint8_t data)
     }
 #endif
 }
+
 
 // LCD Command / Data
 
@@ -444,6 +420,7 @@ void LCD_Command(uint8_t cmd)
     LCD_CS = 1;
 }
 
+
 void LCD_Data(uint8_t data)
 {
     TOUCH_CS = 1;
@@ -455,6 +432,7 @@ void LCD_Data(uint8_t data)
 
     LCD_CS = 1;
 }
+
 
 void LCD_Data16(uint16_t data)
 {
@@ -469,6 +447,7 @@ void LCD_Data16(uint16_t data)
     LCD_CS = 1;
 }
 
+
 // LCD Reset
 
 void LCD_Reset(void)
@@ -482,6 +461,7 @@ void LCD_Reset(void)
     LCD_RST = 1;
     __delay_ms(150);
 }
+
 
 // LCD 初始化
 
@@ -500,6 +480,7 @@ void LCD_Init(void)
     // Software Reset
     LCD_Command(0x01);
     __delay_ms(150);
+
 
     LCD_Command(0xEF);
     LCD_Data(0x03);
@@ -536,12 +517,14 @@ void LCD_Init(void)
     LCD_Data(0x00);
     LCD_Data(0x00);
 
+
     // Power Control
     LCD_Command(0xC0);
     LCD_Data(0x23);
 
     LCD_Command(0xC1);
     LCD_Data(0x10);
+
 
     // VCOM Control
     LCD_Command(0xC5);
@@ -551,24 +534,29 @@ void LCD_Init(void)
     LCD_Command(0xC7);
     LCD_Data(0x86);
 
+
     // Portrait Mode
     LCD_Command(0x36);
     LCD_Data(0x48);
 
+
     // RGB565
     LCD_Command(0x3A);
     LCD_Data(0x55);
+
 
     // Frame Rate
     LCD_Command(0xB1);
     LCD_Data(0x00);
     LCD_Data(0x18);
 
+
     // Display Function
     LCD_Command(0xB6);
     LCD_Data(0x08);
     LCD_Data(0x82);
     LCD_Data(0x27);
+
 
     // Gamma
     LCD_Command(0xF2);
@@ -577,16 +565,20 @@ void LCD_Init(void)
     LCD_Command(0x26);
     LCD_Data(0x01);
 
+
     // Sleep Out
     LCD_Command(0x11);
     __delay_ms(150);
 
+
     LCD_Command(0x13);
+
 
     // Display ON
     LCD_Command(0x29);
     __delay_ms(100);
 }
+
 
 // 設定 LCD 繪圖視窗
 
@@ -608,6 +600,7 @@ void LCD_SetWindow(uint16_t x0,
     LCD_Command(0x2C);
 }
 
+
 // 填滿指定矩形區域
 
 void LCD_FillRect(int16_t x,
@@ -623,28 +616,28 @@ void LCD_FillRect(int16_t x,
     uint8_t low_byte;
 
     // 裁切超出螢幕的範圍
-    if (x >= LCD_WIDTH || y >= LCD_HEIGHT)
+    if(x >= LCD_WIDTH || y >= LCD_HEIGHT)
         return;
 
-    if (x < 0)
+    if(x < 0)
     {
         w += x;
         x = 0;
     }
 
-    if (y < 0)
+    if(y < 0)
     {
         h += y;
         y = 0;
     }
 
-    if (x + w > LCD_WIDTH)
+    if(x + w > LCD_WIDTH)
         w = LCD_WIDTH - x;
 
-    if (y + h > LCD_HEIGHT)
+    if(y + h > LCD_HEIGHT)
         h = LCD_HEIGHT - y;
 
-    if (w <= 0 || h <= 0)
+    if(w <= 0 || h <= 0)
         return;
 
     high_byte = (uint8_t)(color >> 8);
@@ -659,9 +652,9 @@ void LCD_FillRect(int16_t x,
     LCD_DC = 1;
     LCD_CS = 0;
 
-    for (row = 0; row < h; row++)
+    for(row = 0; row < h; row++)
     {
-        for (col = 0; col < w; col++)
+        for(col = 0; col < w; col++)
         {
             SPI_Write(high_byte);
             SPI_Write(low_byte);
@@ -670,6 +663,8 @@ void LCD_FillRect(int16_t x,
 
     LCD_CS = 1;
 }
+
+
 
 // LCD 全畫面清除
 
@@ -703,14 +698,13 @@ void LCD_Clear(void)
 
 #if USE_HARDWARE_SPI
 
-    for (row = 0; row < LCD_HEIGHT; row++)
+    for(row = 0; row < LCD_HEIGHT; row++)
     {
-        for (col = 0; col < LCD_WIDTH * 2; col++)
+        for(col = 0; col < LCD_WIDTH * 2; col++)
         {
             SSPBUF = 0xFF;
 
-            while (!SSPSTATbits.BF)
-                ;
+            while(!SSPSTATbits.BF);
 
             (void)SSPBUF;
         }
@@ -722,14 +716,16 @@ void LCD_Clear(void)
     SPI_MOSI = 1;
     SPI_SCK = 0;
 
-    for (row = 0; row < LCD_HEIGHT; row++)
+    for(row = 0; row < LCD_HEIGHT; row++)
     {
-        for (col = 0; col < LCD_WIDTH * 16; col++)
+        for(col = 0; col < LCD_WIDTH * 16; col++)
         {
             SPI_SCK = 1;
             NOP();
             SPI_SCK = 0;
             NOP();
+
+            
         }
     }
 
@@ -760,7 +756,7 @@ void LCD_ClearDirty(void)
     int16_t width;
     int16_t height;
 
-    if (!canvas_dirty)
+    if(!canvas_dirty)
         return;
 
     width = dirty_x_max - dirty_x_min + 1;
@@ -775,6 +771,7 @@ void LCD_ClearDirty(void)
     canvas_dirty = 0;
 }
 
+
 // 繪製筆刷點並更新筆跡範圍
 
 void LCD_DrawPoint(int16_t x, int16_t y)
@@ -785,7 +782,7 @@ void LCD_DrawPoint(int16_t x, int16_t y)
     int16_t y0 = y - BRUSH_RADIUS;
     int16_t y1 = y + BRUSH_RADIUS;
 
-    if (!canvas_dirty)
+    if(!canvas_dirty)
     {
         dirty_x_min = x0;
         dirty_x_max = x1;
@@ -798,16 +795,16 @@ void LCD_DrawPoint(int16_t x, int16_t y)
 
     else
     {
-        if (x0 < dirty_x_min)
+        if(x0 < dirty_x_min)
             dirty_x_min = x0;
 
-        if (x1 > dirty_x_max)
+        if(x1 > dirty_x_max)
             dirty_x_max = x1;
 
-        if (y0 < dirty_y_min)
+        if(y0 < dirty_y_min)
             dirty_y_min = y0;
 
-        if (y1 > dirty_y_max)
+        if(y1 > dirty_y_max)
             dirty_y_max = y1;
     }
 
@@ -820,6 +817,7 @@ void LCD_DrawPoint(int16_t x, int16_t y)
                  BRUSH_RADIUS * 2 + 1,
                  BLACK);
 }
+
 
 // Bresenham 直線演算法
 
@@ -841,12 +839,12 @@ void LCD_DrawLine(int16_t x0,
 
     dx = x1 - x0;
 
-    if (dx < 0)
+    if(dx < 0)
         dx = -dx;
 
     dy = y1 - y0;
 
-    if (dy < 0)
+    if(dy < 0)
         dy = -dy;
 
     dy = -dy;
@@ -856,15 +854,15 @@ void LCD_DrawLine(int16_t x0,
 
     err = dx + dy;
 
-    while (1)
+    while(1)
     {
         // 每 3 步繪製一次筆刷點
-        if (step == 0)
+        if(step == 0)
             LCD_DrawPoint(x0, y0);
 
-        if (x0 == x1 && y0 == y1)
+        if(x0 == x1 && y0 == y1)
         {
-            if (step != 0)
+            if(step != 0)
                 LCD_DrawPoint(x0, y0);
 
             break;
@@ -872,13 +870,13 @@ void LCD_DrawLine(int16_t x0,
 
         e2 = 2 * err;
 
-        if (e2 >= dy)
+        if(e2 >= dy)
         {
             err += dy;
             x0 += sx;
         }
 
-        if (e2 <= dx)
+        if(e2 <= dx)
         {
             err += dx;
             y0 += sy;
@@ -886,10 +884,11 @@ void LCD_DrawLine(int16_t x0,
 
         step++;
 
-        if (step >= 3)
+        if(step >= 3)
             step = 0;
     }
 }
+
 
 // Touch 初始化
 
@@ -902,6 +901,7 @@ void Touch_Init(void)
 
     INTCONbits.INT0IE = 0;
 }
+
 
 // 讀取 XPT2046 Touch ADC
 
@@ -927,11 +927,13 @@ uint16_t Touch_ReadADC(uint8_t cmd)
 
     __delay_us(2);
 
-    value = ((uint16_t)high_byte << 8) | low_byte;
+    value = ((uint16_t)high_byte << 8)
+            | low_byte;
 
     // 取出 12-bit ADC 數值
     return (value >> 3) & 0x0FFF;
 }
+
 
 // Median Filter
 
@@ -941,21 +943,21 @@ uint16_t Median3(uint16_t a,
 {
     uint16_t temp;
 
-    if (a > b)
+    if(a > b)
     {
         temp = a;
         a = b;
         b = temp;
     }
 
-    if (b > c)
+    if(b > c)
     {
         temp = b;
         b = c;
         c = temp;
     }
 
-    if (a > b)
+    if(a > b)
     {
         temp = a;
         a = b;
@@ -964,6 +966,7 @@ uint16_t Median3(uint16_t a,
 
     return b;
 }
+
 
 uint16_t Touch_ReadMedian(uint8_t cmd)
 {
@@ -981,20 +984,22 @@ uint16_t Touch_ReadMedian(uint8_t cmd)
     return Median3(a, b, c);
 }
 
+
 // 限制數值範圍
 
 int16_t Clamp(int32_t value,
               int16_t min_value,
               int16_t max_value)
 {
-    if (value < min_value)
+    if(value < min_value)
         return min_value;
 
-    if (value > max_value)
+    if(value > max_value)
         return max_value;
 
     return (int16_t)value;
 }
+
 
 // Touch 座標轉換
 
@@ -1007,20 +1012,25 @@ void Touch_Convert(uint16_t raw_x,
     int32_t y;
 
     // Raw Y -> LCD X
-    x = ((int32_t)raw_y - TOUCH_Y_MIN) * (LCD_WIDTH - 1) / (TOUCH_Y_MAX - TOUCH_Y_MIN);
+    x = ((int32_t)raw_y - TOUCH_Y_MIN)
+        * (LCD_WIDTH - 1)
+        / (TOUCH_Y_MAX - TOUCH_Y_MIN);
 
     // Raw X -> LCD Y
-    y = ((int32_t)raw_x - TOUCH_X_MIN) * (LCD_HEIGHT - 1) / (TOUCH_X_MAX - TOUCH_X_MIN);
+    y = ((int32_t)raw_x - TOUCH_X_MIN)
+        * (LCD_HEIGHT - 1)
+        / (TOUCH_X_MAX - TOUCH_X_MIN);
 
-    if (REVERSE_LCD_X)
+    if(REVERSE_LCD_X)
         x = (LCD_WIDTH - 1) - x;
 
-    if (REVERSE_LCD_Y)
+    if(REVERSE_LCD_Y)
         y = (LCD_HEIGHT - 1) - y;
 
     *lcd_x = Clamp(x, 0, LCD_WIDTH - 1);
     *lcd_y = Clamp(y, 0, LCD_HEIGHT - 1);
 }
+
 
 // 讀取有效觸控座標
 
@@ -1030,7 +1040,7 @@ uint8_t Touch_GetPoint(int16_t *x,
     uint16_t raw_x;
     uint16_t raw_y;
 
-    if (TOUCH_IRQ != 0)
+    if(TOUCH_IRQ != 0)
         return 0;
 
     raw_x = Touch_ReadMedian(0xD0);
@@ -1038,12 +1048,12 @@ uint8_t Touch_GetPoint(int16_t *x,
 
     __delay_us(100);
 
-    if (TOUCH_IRQ != 0)
+    if(TOUCH_IRQ != 0)
         return 0;
 
     // 排除 ADC 極限值
-    if (raw_x == 0 || raw_x == 4095 ||
-        raw_y == 0 || raw_y == 4095)
+    if(raw_x == 0 || raw_x == 4095 ||
+       raw_y == 0 || raw_y == 4095)
     {
         return 0;
     }
@@ -1052,6 +1062,7 @@ uint8_t Touch_GetPoint(int16_t *x,
 
     return 1;
 }
+
 
 // 七段顯示器初始化
 
@@ -1064,22 +1075,24 @@ void SevenSeg_Init(void)
     TRISB &= 0xC7;
 }
 
+
 void SevenSeg_Clear(void)
 {
     LATD |= 0xF0;
     LATB |= 0x38;
 }
 
+
 // 共陽極七段顯示器：bit 0~6 對應 a~g，0 為點亮
 void SevenSeg_Show(uint8_t digit)
 {
     static const uint8_t code[10] = {
         0x40, 0x79, 0x24, 0x30, 0x19,
-        0x12, 0x02, 0x78, 0x00, 0x10};
+        0x12, 0x02, 0x78, 0x00, 0x10
+    };
     uint8_t pattern;
 
-    if (digit > 9)
-        return;
+    if(digit > 9) return;
     pattern = code[digit];
 
     // a~d 對應 RD4~RD7，保留 LCD 控制腳位
@@ -1087,6 +1100,7 @@ void SevenSeg_Show(uint8_t digit)
     // e~g 對應 RB3~RB5，保留其他 PORTB 腳位
     LATB = (LATB & 0xC7u) | ((pattern & 0x70u) >> 1);
 }
+
 
 // 按鈕初始化
 
@@ -1121,23 +1135,18 @@ static void Button_Enable(void)
     INTCONbits.GIE = 1;
 }
 
+
 // 共用清除功能：同步清除筆跡、LCD 及七段顯示器
 static void Canvas_Clear(void)
 {
-    Timer_Stamp t0, t1;
-
     pen_down = 0;
     SevenSeg_Clear();
     Terminal_Clear();
     Terminal_Banner();
     printf("Clearing...\r\n");
     Ink_Clear();
-    Timer_StampNow(&t0);
     LCD_ClearDirty();
-    Timer_StampNow(&t1);
-    last_clear_us = Timer_ElapsedUs(&t0, &t1);
     recognition_complete = 0;
-    Print_TimeMs("Clear Time     = ", last_clear_us);
     printf("Ready\r\n");
 }
 
@@ -1146,20 +1155,20 @@ static void Canvas_Clear(void)
 static void Dataset_Command_Task(void)
 {
     uint8_t command;
-    if (RCSTAbits.OERR)
+    if(RCSTAbits.OERR)
     {
         RCSTAbits.CREN = 0;
         RCSTAbits.CREN = 1;
     }
-    while (PIR1bits.RCIF)
+    while(PIR1bits.RCIF)
     {
-        if (RCSTAbits.FERR)
+        if(RCSTAbits.FERR)
         {
             command = RCREG;
             continue;
         }
         command = RCREG;
-        if (command == 'C')
+        if(command == 'C')
         {
             Canvas_Clear();
             printf("CLEAR_OK\r\n");
@@ -1177,22 +1186,22 @@ void Touch_Task(void)
 
     static uint8_t debug_count = 0;
 
-    if (Touch_GetPoint(&x, &y))
+    if(Touch_GetPoint(&x, &y))
     {
         // 首次觸碰時繪製起點
-        if (!pen_down)
+        if(!pen_down)
         {
             pen_down = 1;
 
             LCD_DrawPoint(x, y);
 
-            if (UART_DEBUG)
+            if(UART_DEBUG)
                 printf("Touch Down\r\n");
 
             debug_count = 0;
         }
 
-        else if (x != last_x || y != last_y)
+        else if(x != last_x || y != last_y)
         {
             LCD_DrawLine(last_x, last_y, x, y);
         }
@@ -1200,9 +1209,9 @@ void Touch_Task(void)
         last_x = x;
         last_y = y;
 
-        if (UART_DEBUG)
+        if(UART_DEBUG)
         {
-            if (debug_count == 0)
+            if(debug_count == 0)
             {
                 printf("LCD X=%u, Y=%u\r\n",
                        (unsigned int)x,
@@ -1211,22 +1220,23 @@ void Touch_Task(void)
 
             debug_count++;
 
-            if (debug_count >= 8)
+            if(debug_count >= 8)
                 debug_count = 0;
         }
     }
 
     else
     {
-        if (pen_down)
+        if(pen_down)
         {
             pen_down = 0;
 
-            if (UART_DEBUG)
+            if(UART_DEBUG)
                 printf("Touch Up\r\n");
         }
     }
 }
+
 
 // 8x8 灰階影像緩衝區
 static uint8_t img[IMG_PIXELS];
@@ -1235,19 +1245,19 @@ static void Print_Image(void)
 {
     uint8_t i;
     printf("IMAGE 8x8\r\n");
-    for (i = 0; i < 64; i++)
+    for(i=0;i<64;i++)
     {
         printf("%2u ", (unsigned int)img[i]);
-        if ((i & 7u) == 7u)
-            printf("\r\n");
+        if((i & 7u)==7u) printf("\r\n");
     }
 }
+
 
 // Rotate 180
 static void Rotate_Image(void)
 {
     uint8_t i, temp;
-    for (i = 0; i < 32; i++)
+    for(i = 0; i < 32; i++)
     {
         temp = img[i];
         img[i] = img[63 - i];
@@ -1261,11 +1271,11 @@ static int32_t scores[10];
 static int32_t Score_Gap(uint8_t best)
 {
     uint8_t i, second = (best == 0) ? 1 : 0;
-    for (i = 0; i < 10; i++)
-        if (i != best && scores[i] > scores[second])
-            second = i;
+    for(i = 0; i < 10; i++)
+        if(i != best && scores[i] > scores[second]) second = i;
     return scores[best] - scores[second];
 }
+
 
 #if DATASET_EXPORT
 // 以兩個十六進位字元傳送一個 Byte，不額外配置 Bitmap 緩衝區
@@ -1281,12 +1291,12 @@ static void Dataset_Bitmap(void)
 {
     uint8_t x, y, b, k;
     printf("BITMAP ");
-    for (y = 0; y < INK_SIZE; y++)
+    for(y = 0; y < INK_SIZE; y++)
     {
-        for (x = 0; x < INK_SIZE; x += 8)
+        for(x = 0; x < INK_SIZE; x += 8)
         {
             b = 0;
-            for (k = 0; k < 8; k++)
+            for(k = 0; k < 8; k++)
                 b |= (uint8_t)(Ink_Get(x + k, y) << k);
             Dataset_Hex(b);
         }
@@ -1301,22 +1311,19 @@ static void Dataset_Send(uint8_t best_mode, uint8_t best_digit)
     int32_t gap;
     printf("DATASET_BEGIN 1\r\n");
     Dataset_Bitmap();
-    for (mode = 0; mode < 3; mode++)
+    for(mode = 0; mode < 3; mode++)
     {
         divisor = (mode == 0) ? 8 : ((mode == 1) ? 16 : 0);
-        if (!Img_PrepareMargin(img, divisor))
-            return;
+        if(!Img_PrepareMargin(img, divisor)) return;
         Rotate_Image();
         digit = MLP_Scores(img, scores);
         gap = Score_Gap(digit);
         printf("MODE %u %u %ld\r\n", (unsigned int)divisor,
                (unsigned int)digit, (long)gap);
         printf("IMAGE ");
-        for (i = 0; i < IMG_PIXELS; i++)
-            Dataset_Hex(img[i]);
+        for(i = 0; i < IMG_PIXELS; i++) Dataset_Hex(img[i]);
         printf("\r\nSCORES");
-        for (i = 0; i < 10; i++)
-            printf(" %ld", (long)scores[i]);
+        for(i = 0; i < 10; i++) printf(" %ld", (long)scores[i]);
         printf("\r\n");
     }
     printf("RESULT %u %u\r\n", (unsigned int)best_mode,
@@ -1329,36 +1336,26 @@ void Predict_Task(void)
 {
     uint8_t mode, divisor, digit, best_mode = 0, best_digit = 0;
     int32_t gap, best_gap = 0;
-    Timer_Stamp t_total_start, t_total_end, t0, t1;
-    uint32_t prep_us = 0UL;
-    uint32_t infer_us = 0UL;
-    uint32_t total_us = 0UL;
+    uint32_t elapsed_ms;
 
     pen_down = 0;
 
     // 比較三種 Margin，選擇 Gap 最大的辨識結果
-    Timer_StampNow(&t_total_start);
+    Predict_Timer_Start();
 
-    for (mode = 0; mode < 3; mode++)
+    for(mode = 0; mode < 3; mode++)
     {
         divisor = (mode == 0) ? 8 : ((mode == 1) ? 16 : 0);
-        Timer_StampNow(&t0);
-        if (!Img_PrepareMargin(img, divisor))
+        if(!Img_PrepareMargin(img, divisor))
         {
+            (void)Predict_Timer_Stop();
             printf("Canvas Empty\r\n");
             return;
         }
         Rotate_Image();
-        Timer_StampNow(&t1);
-        prep_us += Timer_ElapsedUs(&t0, &t1);
-
-        Timer_StampNow(&t0);
         digit = MLP_Scores(img, scores);
         gap = Score_Gap(digit);
-        Timer_StampNow(&t1);
-        infer_us += Timer_ElapsedUs(&t0, &t1);
-
-        if (mode == 0 || gap > best_gap)
+        if(mode == 0 || gap > best_gap)
         {
             best_gap = gap;
             best_mode = mode;
@@ -1368,26 +1365,20 @@ void Predict_Task(void)
 
     // 重新產生最佳 Margin 的影像至 Buffer
     divisor = (best_mode == 0) ? 8 : ((best_mode == 1) ? 16 : 0);
-    Timer_StampNow(&t0);
-    if (!Img_PrepareMargin(img, divisor))
+    if(!Img_PrepareMargin(img, divisor))
     {
+        (void)Predict_Timer_Stop();
         return;
     }
     Rotate_Image();
-    Timer_StampNow(&t1);
-    prep_us += Timer_ElapsedUs(&t0, &t1);
 
-    Timer_StampNow(&t_total_end);
-    total_us = Timer_ElapsedUs(&t_total_start, &t_total_end);
+    elapsed_ms = Predict_Timer_Stop();
 
     SevenSeg_Show(best_digit);
     recognition_complete = 1;
     Print_Image();
-    printf("Prediction     = %u\r\n", (unsigned int)best_digit);
-    Print_TimeMs("Prep Time      = ", prep_us);
-    Print_TimeMs("Inference Time = ", infer_us);
-    Print_TimeMs("Total Time     = ", total_us);
-    Print_TimeMs("Clear Time     = ", last_clear_us);
+    printf("Prediction = %u\r\n", (unsigned int)best_digit);
+    printf("Recognition Time = %lu ms\r\n", (unsigned long)elapsed_ms);
 #if DATASET_EXPORT
     Dataset_Send(best_mode, best_digit);
 #endif
@@ -1430,7 +1421,7 @@ void main(void)
     Terminal_Banner();
     printf("Initializing...\r\n");
 
-    if (UART_DEBUG)
+    if(UART_DEBUG)
     {
         printf("\r\nLCD Drawing Test V4.3\r\n");
 
@@ -1455,14 +1446,14 @@ void main(void)
     // 執行一次 Touch ADC 讀取以初始化 PENIRQ 狀態
     Touch_ReadADC(0x90);
 
-    if (UART_DEBUG)
+    if(UART_DEBUG)
         printf("Initializing Canvas...\r\n");
 
     LCD_Clear();
     Ink_Clear();
     printf("System Ready\r\n");
 
-    if (UART_DEBUG)
+    if(UART_DEBUG)
     {
         printf("Touch to Draw\r\n");
         printf("Black Button to Clear\r\n");
@@ -1470,7 +1461,7 @@ void main(void)
 
     Button_Enable();
 
-    while (1)
+    while(1)
     {
         uint8_t events;
 
@@ -1481,25 +1472,24 @@ void main(void)
         INTCONbits.GIE = 0;
         events = button_events;
         button_events = 0;
-        if (events)
-            action_busy = 1;
+        if(events) action_busy = 1;
         INTCONbits.GIE = 1;
 
         // 清除優先；LCD、UART 和 MLP 只在 Main Loop 執行。
-        if (events & EVENT_CLEAR)
+        if(events & EVENT_CLEAR)
         {
             Canvas_Clear();
         }
-        else if (events & EVENT_PREDICT)
+        else if(events & EVENT_PREDICT)
         {
-            if (clear_state == BTN_IDLE && BTN_CLEAR != 0)
+            if(clear_state == BTN_IDLE && BTN_CLEAR != 0)
                 Predict_Task();
         }
         action_busy = 0;
 
         // 辨識後保留 LCD 筆跡，按黑色按鈕開始下一筆
-        if (!recognition_complete && clear_state == BTN_IDLE &&
-            predict_state == BTN_IDLE && BTN_CLEAR != 0 && BTN_PREDICT != 0)
+        if(!recognition_complete && clear_state == BTN_IDLE &&
+           predict_state == BTN_IDLE && BTN_CLEAR != 0 && BTN_PREDICT != 0)
             Touch_Task();
     }
 }
